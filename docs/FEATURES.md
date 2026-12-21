@@ -1,4 +1,6 @@
-# Tami — feature list by release
+# Tami — feature list by release (Historical Upstream Roadmap)
+
+> **Note:** This roadmap covers the original upstream *Tami* idle-RPG simulator (`app/` / `host/`). For the current ESP32-S3 device firmware (**Pocket D20** with Dungeon D20, Dice Bag, Magic 8-Ball, DE/EN i18n and synth audio), see [`README.md`](../README.md) and [`device/README.md`](../device/README.md).
 
 Progress Quest (Eric Fredricksen, 2002; source 2011) is the mechanical north star.
 A local copy of the faithful `pq-cli` port lives in `vendor/pq-cli` for ideas only.
