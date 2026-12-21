@@ -1,5 +1,6 @@
 #include "dice_app.h"
 
+#include "app_audio.h"
 #include "app_lang.h"
 #include "art.h"
 #include "esp_random.h"
@@ -274,12 +275,17 @@ static void finish_roll(void) {
     int crit = nat20 ? 1 : (nat1 ? -1 : 0);
     push_history(s_count, sides, sum, crit);
 
-    if (nat20 && s_fx && tami_art_fx_spark()) {
-        lv_image_set_src(s_fx, tami_art_fx_spark());
-        lv_obj_align(s_fx, LV_ALIGN_CENTER, 0, 18);
-        lv_obj_set_style_opa(s_fx, LV_OPA_COVER, 0);
-        lv_obj_set_hidden(s_fx, false);
-        s_fx_ticks = 6;
+    if (nat20) {
+        app_audio_play(APP_SFX_NAT20);
+        if (s_fx && tami_art_fx_spark()) {
+            lv_image_set_src(s_fx, tami_art_fx_spark());
+            lv_obj_align(s_fx, LV_ALIGN_CENTER, 0, 18);
+            lv_obj_set_style_opa(s_fx, LV_OPA_COVER, 0);
+            lv_obj_set_hidden(s_fx, false);
+            s_fx_ticks = 6;
+        }
+    } else if (nat1) {
+        app_audio_play(APP_SFX_NAT1);
     }
 
     render_selectors();
@@ -289,6 +295,7 @@ static void finish_roll(void) {
 
 static void start_roll(void) {
     s_anim_steps = 6;
+    app_audio_play(APP_SFX_DICE_ROLL);
     render_selectors();
     render_rolling_frame();
 }
@@ -323,6 +330,7 @@ static void on_die_pick(lv_event_t *e) {
     }
     int idx = (int)(intptr_t)lv_event_get_user_data(e);
     if (idx >= 0 && idx < DICE_TYPE_COUNT) {
+        app_audio_play(APP_SFX_CLICK);
         s_die_idx = idx;
         if (s_anim_steps == 0) {
             render_selectors();
@@ -339,6 +347,7 @@ static void on_cnt_pick(lv_event_t *e) {
     }
     int cnt = (int)(intptr_t)lv_event_get_user_data(e);
     if (cnt >= 1 && cnt <= DICE_MAX_COUNT) {
+        app_audio_play(APP_SFX_CLICK);
         s_count = cnt;
         if (s_anim_steps == 0) {
             render_selectors();

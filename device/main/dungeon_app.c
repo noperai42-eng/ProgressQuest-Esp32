@@ -1,5 +1,6 @@
 #include "dungeon_app.h"
 
+#include "app_audio.h"
 #include "app_lang.h"
 #include "art.h"
 #include "dungeon.h"
@@ -10,6 +11,7 @@
 
 static DungeonState s_g;
 static int s_active = 0;
+static int s_confirm_reset = 0;
 
 static lv_obj_t *s_layer;
 static lv_obj_t *s_field_img;
@@ -40,6 +42,11 @@ static lv_obj_t *s_event_box;
 static lv_obj_t *s_event_title;
 static lv_obj_t *s_event_body;
 
+/* Bestaetigungs-Overlay fuer Neustart / Reset */
+static lv_obj_t *s_reset_box;
+static lv_obj_t *s_reset_title;
+static lv_obj_t *s_reset_body;
+
 /* Touch-Buttons direkt auf dem Root-Screen */
 static lv_obj_t *s_race_btn[4];
 static lv_obj_t *s_cls_btn[4];
@@ -47,6 +54,9 @@ static lv_obj_t *s_start_btn;
 static lv_obj_t *s_path_btn[3];
 static lv_obj_t *s_act_btn[4];
 static lv_obj_t *s_continue_btn;
+static lv_obj_t *s_reset_btn;
+static lv_obj_t *s_reset_yes_btn;
+static lv_obj_t *s_reset_no_btn;
 
 static float s_anim_t = 0.0f;
 static int s_hero_lunge = 0;
@@ -71,6 +81,29 @@ static const lv_image_dsc_t *fx_image(DungeonFx fx) {
     }
 }
 
+static AppSfx map_dungeon_sfx(DungeonSfx sfx) {
+    switch (sfx) {
+    case DUNGEON_SFX_HIT:
+        return APP_SFX_HIT;
+    case DUNGEON_SFX_CRIT:
+        return APP_SFX_CRIT;
+    case DUNGEON_SFX_NAT1:
+        return APP_SFX_NAT1;
+    case DUNGEON_SFX_BLOCK:
+        return APP_SFX_BLOCK;
+    case DUNGEON_SFX_POTION:
+        return APP_SFX_POTION;
+    case DUNGEON_SFX_COINS:
+        return APP_SFX_COINS;
+    case DUNGEON_SFX_LEVEL_UP:
+        return APP_SFX_LEVEL_UP;
+    case DUNGEON_SFX_GAME_OVER:
+        return APP_SFX_GAME_OVER;
+    default:
+        return APP_SFX_NONE;
+    }
+}
+
 static void apply_feedback(const DungeonFeedback *fb) {
     if (!fb) {
         return;
@@ -89,6 +122,10 @@ static void apply_feedback(const DungeonFeedback *fb) {
         s_fx_ticks = 6; /* ~480ms sichtbar */
         s_fx_on_hero = fb->fx_on_hero;
     }
+    AppSfx sfx = map_dungeon_sfx(fb->sfx);
+    if (sfx != APP_SFX_NONE) {
+        app_audio_play(sfx);
+    }
 }
 
 static void hide_all_buttons(void) {
@@ -102,6 +139,9 @@ static void hide_all_buttons(void) {
         app_set_hidden(s_path_btn[i], 1);
     }
     app_set_hidden(s_continue_btn, 1);
+    app_set_hidden(s_reset_btn, 1);
+    app_set_hidden(s_reset_yes_btn, 1);
+    app_set_hidden(s_reset_no_btn, 1);
 }
 
 /* ============================================================================
@@ -109,43 +149,49 @@ static void hide_all_buttons(void) {
  * ========================================================================== */
 
 static void on_race_pick(lv_event_t *e) {
-    if (!s_active) {
+    if (!s_active || s_confirm_reset) {
         return;
     }
+    app_audio_play(APP_SFX_CLICK);
     dungeon_select_race(&s_g, (int)(intptr_t)lv_event_get_user_data(e));
     render_ui();
 }
 
 static void on_cls_pick(lv_event_t *e) {
-    if (!s_active) {
+    if (!s_active || s_confirm_reset) {
         return;
     }
+    app_audio_play(APP_SFX_CLICK);
     dungeon_select_class(&s_g, (int)(intptr_t)lv_event_get_user_data(e));
     render_ui();
 }
 
 static void on_start_btn(lv_event_t *e) {
     (void)e;
-    if (!s_active) {
+    if (!s_active || s_confirm_reset) {
         return;
     }
+    app_audio_play(APP_SFX_CLICK);
     dungeon_start_run(&s_g);
     render_ui();
 }
 
 static void on_path_btn(lv_event_t *e) {
-    if (!s_active) {
+    if (!s_active || s_confirm_reset) {
         return;
     }
     DungeonFeedback fb;
     int idx = (int)(intptr_t)lv_event_get_user_data(e);
     dungeon_choose_path(&s_g, idx, &fb);
+    if (fb.sfx == DUNGEON_SFX_NONE) {
+        app_audio_play(APP_SFX_CLICK);
+    }
     apply_feedback(&fb);
     render_ui();
 }
 
 static void on_combat_btn(lv_event_t *e) {
-    if (!s_active || s_g.screen != DUNGEON_SCR_COMBAT) {
+    if (!s_active || s_confirm_reset || s_g.screen != DUNGEON_SCR_COMBAT) {
         return;
     }
     DungeonFeedback fb;
@@ -167,10 +213,44 @@ static void on_combat_btn(lv_event_t *e) {
 
 static void on_continue_btn(lv_event_t *e) {
     (void)e;
+    if (!s_active || s_confirm_reset) {
+        return;
+    }
+    app_audio_play(APP_SFX_CLICK);
+    dungeon_continue(&s_g);
+    render_ui();
+}
+
+static void on_reset_btn(lv_event_t *e) {
+    (void)e;
+    if (!s_active || s_g.screen == DUNGEON_SCR_CREATE) {
+        return;
+    }
+    app_audio_play(APP_SFX_CLICK);
+    s_confirm_reset = 1;
+    render_ui();
+}
+
+static void on_reset_yes(lv_event_t *e) {
+    (void)e;
     if (!s_active) {
         return;
     }
-    dungeon_continue(&s_g);
+    app_audio_play(APP_SFX_CLICK);
+    s_confirm_reset = 0;
+    s_fx_ticks = 0;
+    app_set_hidden(s_fx, 1);
+    dungeon_init(&s_g);
+    render_ui();
+}
+
+static void on_reset_no(lv_event_t *e) {
+    (void)e;
+    if (!s_active) {
+        return;
+    }
+    app_audio_play(APP_SFX_CLICK);
+    s_confirm_reset = 0;
     render_ui();
 }
 
@@ -286,6 +366,29 @@ static void render_ui(void) {
     char buf[128];
     DungeonScreen scr = s_g.screen;
 
+    if (s_confirm_reset) {
+        hide_all_buttons();
+        app_set_hidden(s_reset_box, 0);
+        lv_obj_move_foreground(s_reset_box);
+        lv_label_set_text(s_reset_title, app_tr("Neuer Run?", "New Run?"));
+        lv_label_set_text(s_reset_body,
+                          app_tr("Aktuellen Run abbrechen\nund neu starten?",
+                                 "Abandon current run\nand start over?"));
+        app_set_btn_text(s_reset_yes_btn, app_tr("Ja", "Yes"));
+        app_set_btn_text(s_reset_no_btn, app_tr("Nein", "No"));
+        app_style_btn(s_reset_yes_btn, 2);
+        app_style_btn(s_reset_no_btn, 0);
+        app_set_hidden(s_reset_yes_btn, 0);
+        app_set_hidden(s_reset_no_btn, 0);
+        lv_obj_move_foreground(s_reset_yes_btn);
+        lv_obj_move_foreground(s_reset_no_btn);
+        return;
+    }
+
+    app_set_hidden(s_reset_box, 1);
+    app_set_hidden(s_reset_yes_btn, 1);
+    app_set_hidden(s_reset_no_btn, 1);
+
     for (int i = 0; i < 4; i++) {
         app_set_hidden(s_race_btn[i], scr != DUNGEON_SCR_CREATE);
         app_set_hidden(s_cls_btn[i], scr != DUNGEON_SCR_CREATE);
@@ -296,6 +399,8 @@ static void render_ui(void) {
         app_set_hidden(s_path_btn[i], 1);
     }
     app_set_hidden(s_continue_btn, scr != DUNGEON_SCR_EVENT && scr != DUNGEON_SCR_DEAD);
+    app_set_btn_text(s_reset_btn, app_tr("Neu", "Reset"));
+    app_set_hidden(s_reset_btn, scr == DUNGEON_SCR_CREATE);
     app_set_hidden(s_enemy_chip, scr != DUNGEON_SCR_COMBAT);
     app_set_hidden(s_enemy_bar, scr != DUNGEON_SCR_COMBAT);
     app_set_hidden(s_dice_chip, scr != DUNGEON_SCR_COMBAT && scr != DUNGEON_SCR_PATH);
@@ -573,6 +678,52 @@ static void dungeon_app_init(const AppHostCtx *ctx) {
     lv_obj_set_size(s_continue_btn, 186, 48);
     lv_obj_align(s_continue_btn, LV_ALIGN_TOP_MID, 0, 362);
 
+    /* Kleiner Reset-/Neustart-Button links im freien oberen Bereich */
+    s_reset_btn = app_make_btn(ctx->scr, "Neu", on_reset_btn, NULL);
+    lv_obj_set_size(s_reset_btn, 68, 28);
+    lv_obj_align(s_reset_btn, LV_ALIGN_TOP_MID, -114, 104);
+    lv_obj_set_style_radius(s_reset_btn, 12, 0);
+    lv_obj_set_style_border_width(s_reset_btn, 1, 0);
+    lv_obj_set_ext_click_area(s_reset_btn, 10);
+    lv_obj_t *rslab = lv_obj_get_child(s_reset_btn, 0);
+    if (rslab) {
+        lv_obj_set_style_text_font(rslab, &lv_font_montserrat_14, 0);
+    }
+
+    /* Bestaetigungs-Overlay fuer Neustart */
+    s_reset_box = lv_obj_create(s_layer);
+    lv_obj_set_size(s_reset_box, 276, 152);
+    lv_obj_align(s_reset_box, LV_ALIGN_TOP_MID, 0, 156);
+    lv_obj_set_style_bg_color(s_reset_box, lv_color_make(14, 10, 18), 0);
+    lv_obj_set_style_bg_opa(s_reset_box, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(s_reset_box, 16, 0);
+    lv_obj_set_style_border_color(s_reset_box, lv_color_make(240, 130, 110), 0);
+    lv_obj_set_style_border_width(s_reset_box, 2, 0);
+    lv_obj_set_scrollable(s_reset_box, false);
+    lv_obj_set_clickable(s_reset_box, false);
+    lv_obj_set_hidden(s_reset_box, true);
+
+    s_reset_title = lv_label_create(s_reset_box);
+    lv_obj_set_style_text_color(s_reset_title, lv_color_make(255, 224, 130), 0);
+    lv_obj_set_style_text_font(s_reset_title, &lv_font_montserrat_20, 0);
+    lv_obj_align(s_reset_title, LV_ALIGN_TOP_MID, 0, 4);
+
+    s_reset_body = lv_label_create(s_reset_box);
+    lv_obj_set_width(s_reset_body, 248);
+    lv_label_set_long_mode(s_reset_body, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(s_reset_body, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_color(s_reset_body, lv_color_make(238, 228, 208), 0);
+    lv_obj_set_style_text_font(s_reset_body, &lv_font_montserrat_14, 0);
+    lv_obj_align(s_reset_body, LV_ALIGN_TOP_MID, 0, 38);
+
+    s_reset_yes_btn = app_make_btn(ctx->scr, "Ja", on_reset_yes, NULL);
+    lv_obj_set_size(s_reset_yes_btn, 108, 44);
+    lv_obj_align(s_reset_yes_btn, LV_ALIGN_TOP_MID, -62, 250);
+
+    s_reset_no_btn = app_make_btn(ctx->scr, "Nein", on_reset_no, NULL);
+    lv_obj_set_size(s_reset_no_btn, 108, 44);
+    lv_obj_align(s_reset_no_btn, LV_ALIGN_TOP_MID, 62, 250);
+
     hide_all_buttons();
 }
 
@@ -584,14 +735,16 @@ static void dungeon_app_enter(void) {
 
 static void dungeon_app_leave(void) {
     s_active = 0;
+    s_confirm_reset = 0;
     s_fx_ticks = 0;
     app_set_hidden(s_fx, 1);
+    app_set_hidden(s_reset_box, 1);
     app_set_hidden(s_layer, 1);
     hide_all_buttons();
 }
 
 static void dungeon_app_side_key(int dir) {
-    if (!s_active) {
+    if (!s_active || s_confirm_reset) {
         return;
     }
     DungeonFeedback fb;

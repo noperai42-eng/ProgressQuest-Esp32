@@ -34,11 +34,24 @@ typedef enum {
     DUNGEON_FX_COINS
 } DungeonFx;
 
+typedef enum {
+    DUNGEON_SFX_NONE = 0,
+    DUNGEON_SFX_HIT,
+    DUNGEON_SFX_CRIT,
+    DUNGEON_SFX_NAT1,
+    DUNGEON_SFX_BLOCK,
+    DUNGEON_SFX_POTION,
+    DUNGEON_SFX_COINS,
+    DUNGEON_SFX_LEVEL_UP,
+    DUNGEON_SFX_GAME_OVER
+} DungeonSfx;
+
 typedef struct {
     int hero_lunge;
     int enemy_lunge;
     DungeonFx fx;
     int fx_on_hero;
+    DungeonSfx sfx;
 } DungeonFeedback;
 
 typedef struct {

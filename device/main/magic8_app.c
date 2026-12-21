@@ -1,5 +1,6 @@
 #include "magic8_app.h"
 
+#include "app_audio.h"
 #include "app_lang.h"
 #include "esp_log.h"
 #include "esp_random.h"
@@ -687,6 +688,7 @@ static void start_rise(uint32_t now) {
     s_rise_die_opa = s_die_opa;
     s_st = M8_ST_RISE;
     s_t0 = now;
+    app_audio_play((s_rarity == M8_LEGENDARY) ? APP_SFX_M8_LEGENDARY : APP_SFX_M8_REVEAL);
 }
 
 static void start_sink(uint32_t now) {
@@ -717,6 +719,7 @@ static void cycle_mode(void) {
     if (!s_active || s_st == M8_ST_CHURN || s_st == M8_ST_RISE) {
         return;
     }
+    app_audio_play(APP_SFX_CLICK);
     s_mode = (M8Mode)(((int)s_mode + 1) % M8_MODE_COUNT);
     update_controls();
     s_card_pending = 1;
@@ -727,6 +730,7 @@ static void toggle_lang(void) {
     if (!s_active) {
         return;
     }
+    app_audio_play(APP_SFX_CLICK);
     (void)app_lang_toggle();
     app_host_refresh_lang();
     update_controls();

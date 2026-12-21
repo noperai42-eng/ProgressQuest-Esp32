@@ -82,6 +82,12 @@ static void set_fx(DungeonFeedback *fb, DungeonFx fx, int on_hero) {
     }
 }
 
+static void set_sfx(DungeonFeedback *fb, DungeonSfx sfx) {
+    if (fb) {
+        fb->sfx = sfx;
+    }
+}
+
 static void apply_starting_loadout(DungeonState *g, int race_idx, int cls_idx) {
     g->race = dungeon_race_value(race_idx);
     g->cls = dungeon_cls_value(cls_idx);
@@ -474,6 +480,7 @@ static void on_enemy_defeated(DungeonState *g, DungeonFeedback *fb) {
              ename, xp_gain, gold_gain, loot, extra);
     g->event_is_camp = 0;
     set_fx(fb, DUNGEON_FX_COINS, 0);
+    set_sfx(fb, leveled ? DUNGEON_SFX_LEVEL_UP : DUNGEON_SFX_COINS);
     g->screen = DUNGEON_SCR_EVENT;
 }
 
@@ -509,6 +516,9 @@ static void enemy_turn(DungeonState *g, const char *player_msg, DungeonFeedback 
             snprintf(emsg, sizeof(emsg),
                      app_tr("Gegner W20:%d -> Abgewehrt!", "Foe d20:%d -> Blocked!"), d20);
             set_fx(fb, DUNGEON_FX_DUST, 1);
+            if (fb && fb->sfx == DUNGEON_SFX_NONE) {
+                set_sfx(fb, DUNGEON_SFX_BLOCK);
+            }
         } else {
             int dmg = g->enemy_dmg + rng_range(-1, 2);
             if (g->intent == DUNGEON_INTENT_HEAVY) {
@@ -527,6 +537,9 @@ static void enemy_turn(DungeonState *g, const char *player_msg, DungeonFeedback 
             snprintf(emsg, sizeof(emsg),
                      app_tr("Gegner W20:%d -> -%d HP!", "Foe d20:%d -> -%d HP!"), d20, dmg);
             set_fx(fb, DUNGEON_FX_SLASH, 1);
+            if (fb && fb->sfx == DUNGEON_SFX_NONE) {
+                set_sfx(fb, DUNGEON_SFX_HIT);
+            }
         }
     }
 
@@ -545,6 +558,7 @@ static void enemy_turn(DungeonState *g, const char *player_msg, DungeonFeedback 
                         "Slain by: %s\nFloor %d  Room %d\nLevel %d  Kills %d  Gold %d"),
                  ename, g->depth, g->room, g->level, g->kills, g->gold);
         g->screen = DUNGEON_SCR_DEAD;
+        set_sfx(fb, DUNGEON_SFX_GAME_OVER);
         return;
     }
 
@@ -616,6 +630,7 @@ void dungeon_choose_path(DungeonState *g, int idx, DungeonFeedback *fb) {
                         "Short rest by the fire.\nYou recover +%d HP!\n(HP: %d/%d)"),
                  heal, g->hp, g->hp_max);
         g->event_is_camp = 1;
+        set_sfx(fb, DUNGEON_SFX_POTION);
         g->screen = DUNGEON_SCR_EVENT;
     } else { /* DUNGEON_ROOM_TREASURE */
         int d20 = roll_d20();
@@ -634,6 +649,7 @@ void dungeon_choose_path(DungeonState *g, int idx, DungeonFeedback *fb) {
                             "Poison dart from the chest!\nYou lose -%d HP,\nbut find 10 Gold."),
                      dmg);
             set_fx(fb, DUNGEON_FX_DUST, 1);
+            set_sfx(fb, DUNGEON_SFX_HIT);
         } else {
             char loot[64];
             grant_loot_text(g, loot, sizeof(loot), d20 >= 15);
@@ -642,6 +658,7 @@ void dungeon_choose_path(DungeonState *g, int idx, DungeonFeedback *fb) {
             snprintf(g->event_body, sizeof(g->event_body),
                      app_tr("Truhe geknackt!\n%s", "Chest unlocked!\n%s"), loot);
             set_fx(fb, DUNGEON_FX_COINS, 0);
+            set_sfx(fb, DUNGEON_SFX_COINS);
         }
         g->screen = DUNGEON_SCR_EVENT;
     }
@@ -669,6 +686,7 @@ void dungeon_combat_attack(DungeonState *g, int use_special, DungeonFeedback *fb
         g->enemy_hp -= dmg;
         g->spec_cd = 3;
         set_fx(fb, DUNGEON_FX_SPARK, 0);
+        set_sfx(fb, DUNGEON_SFX_CRIT);
         snprintf(pmsg, sizeof(pmsg),
                  app_tr("Feuerball! %d Feuerschaden!", "Fireball! %d fire damage!"), dmg);
         enemy_turn(g, pmsg, fb);
@@ -716,6 +734,7 @@ void dungeon_combat_attack(DungeonState *g, int use_special, DungeonFeedback *fb
     if (any_hit) {
         g->enemy_hp -= total_dmg;
         set_fx(fb, any_crit ? DUNGEON_FX_SPARK : DUNGEON_FX_SLASH, 0);
+        set_sfx(fb, any_crit ? DUNGEON_SFX_CRIT : DUNGEON_SFX_HIT);
         if (any_crit) {
             snprintf(pmsg, sizeof(pmsg),
                      app_tr("W20:%d KRIT! %d Schaden!", "d20:%d CRIT! %d DMG!"),
@@ -732,6 +751,7 @@ void dungeon_combat_attack(DungeonState *g, int use_special, DungeonFeedback *fb
     } else {
         set_fx(fb, DUNGEON_FX_DUST, 0);
         if (last_d20 == 1) {
+            set_sfx(fb, DUNGEON_SFX_NAT1);
             snprintf(pmsg, sizeof(pmsg), "%s",
                      app_tr("NAT 1! Patzer!", "NAT 1! Fumble!"));
         } else {
@@ -753,6 +773,7 @@ void dungeon_combat_block(DungeonState *g, DungeonFeedback *fb) {
     if (g->spec_cd > 0) {
         g->spec_cd--;
     }
+    set_sfx(fb, DUNGEON_SFX_BLOCK);
     enemy_turn(g, app_tr("Du hebst den Schild (+5 AC)!", "Shield raised (+5 AC)!"), fb);
 }
 
@@ -777,6 +798,7 @@ void dungeon_combat_potion(DungeonState *g, DungeonFeedback *fb) {
         g->hp = g->hp_max;
     }
     set_fx(fb, DUNGEON_FX_SPARK, 1);
+    set_sfx(fb, DUNGEON_SFX_POTION);
     snprintf(g->banner, sizeof(g->banner),
              app_tr("Trank! +%d HP (Bonusaktion!)", "Potion! +%d HP (Bonus action!)"), heal);
 }

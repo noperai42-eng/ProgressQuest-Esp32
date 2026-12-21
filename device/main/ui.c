@@ -1,5 +1,6 @@
 #include "ui.h"
 
+#include "app_audio.h"
 #include "app_host.h"
 #include "app_lang.h"
 #include "art.h"
@@ -43,6 +44,7 @@ static lv_obj_t *s_app_btn[LAUNCHER_PAGE_SIZE];
 static lv_obj_t *s_app_title_lab[LAUNCHER_PAGE_SIZE];
 static lv_obj_t *s_app_sub_lab[LAUNCHER_PAGE_SIZE];
 static lv_obj_t *s_lang_btn;
+static lv_obj_t *s_snd_btn;
 static lv_obj_t *s_page_prev_btn;
 static lv_obj_t *s_page_next_btn;
 
@@ -164,6 +166,7 @@ static void render_launcher(void) {
     int in_home = (s_active_app < 0);
     app_set_hidden(s_home_layer, !in_home);
     app_set_hidden(s_lang_btn, !in_home);
+    app_set_hidden(s_snd_btn, !in_home);
     app_set_hidden(s_back_btn, in_home);
 
     /* Alle Texte an die globale Sprache anpassen */
@@ -172,6 +175,12 @@ static void render_launcher(void) {
     app_set_btn_text(s_back_btn, app_tr("< Menue", "< Menu"));
     app_set_btn_text(s_lang_btn, app_tr("Sprache: DE", "Lang: EN"));
     app_style_btn(s_lang_btn, 0);
+
+    int snd_on = app_audio_is_enabled();
+    app_set_btn_text(s_snd_btn,
+                     snd_on ? app_tr("Ton: AN", "SFX: ON")
+                            : app_tr("Ton: AUS", "SFX: OFF"));
+    app_style_btn(s_snd_btn, snd_on ? 1 : 3);
 
     int total_pages = (APP_COUNT + LAUNCHER_PAGE_SIZE - 1) / LAUNCHER_PAGE_SIZE;
     if (total_pages < 1) {
@@ -258,6 +267,7 @@ static void on_app_btn(lv_event_t *e) {
     if (s_active_app >= 0) {
         return;
     }
+    app_audio_play(APP_SFX_CLICK);
     int slot = (int)(intptr_t)lv_event_get_user_data(e);
     int idx = s_page * LAUNCHER_PAGE_SIZE + slot;
     launch_app(idx);
@@ -268,7 +278,17 @@ static void on_lang_btn(lv_event_t *e) {
     if (s_active_app >= 0) {
         return;
     }
+    app_audio_play(APP_SFX_CLICK);
     (void)app_lang_toggle();
+    render_launcher();
+}
+
+static void on_snd_btn(lv_event_t *e) {
+    (void)e;
+    if (s_active_app >= 0) {
+        return;
+    }
+    (void)app_audio_toggle();
     render_launcher();
 }
 
@@ -276,6 +296,7 @@ static void on_page_btn(lv_event_t *e) {
     if (s_active_app >= 0) {
         return;
     }
+    app_audio_play(APP_SFX_CLICK);
     int delta = (int)(intptr_t)lv_event_get_user_data(e);
     int total_pages = (APP_COUNT + LAUNCHER_PAGE_SIZE - 1) / LAUNCHER_PAGE_SIZE;
     int next = s_page + delta;
@@ -288,6 +309,7 @@ static void on_page_btn(lv_event_t *e) {
 
 static void on_back_btn(lv_event_t *e) {
     (void)e;
+    app_audio_play(APP_SFX_CLICK);
     app_host_return_home();
 }
 
@@ -325,6 +347,7 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
     (void)now;
 
     app_lang_init();
+    app_audio_init();
 
     lv_obj_t *scr = lv_screen_active();
     lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
@@ -401,25 +424,34 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
         s_app_sub_lab[i] = sl;
     }
 
-    /* Globaler DE / EN Sprach-Umschalter direkt im Launcher */
+    /* Globale DE/EN- und Ton-Schalter nebeneinander im Launcher */
     s_lang_btn = app_make_btn(scr, "Sprache: DE", on_lang_btn, NULL);
-    lv_obj_set_size(s_lang_btn, 140, 36);
-    lv_obj_align(s_lang_btn, LV_ALIGN_TOP_MID, 0, 344);
-    lv_obj_set_ext_click_area(s_lang_btn, 10);
+    lv_obj_set_size(s_lang_btn, 114, 36);
+    lv_obj_align(s_lang_btn, LV_ALIGN_TOP_MID, -60, 344);
+    lv_obj_set_ext_click_area(s_lang_btn, 8);
     lv_obj_t *lang_lab = lv_obj_get_child(s_lang_btn, 0);
     if (lang_lab) {
         lv_obj_set_style_text_font(lang_lab, &lv_font_montserrat_14, 0);
     }
 
-    /* Seiten-Buttons (automatisch sichtbar ab >3 Apps, links/rechts vom Sprach-Button) */
+    s_snd_btn = app_make_btn(scr, "Ton: AN", on_snd_btn, NULL);
+    lv_obj_set_size(s_snd_btn, 102, 36);
+    lv_obj_align(s_snd_btn, LV_ALIGN_TOP_MID, 58, 344);
+    lv_obj_set_ext_click_area(s_snd_btn, 8);
+    lv_obj_t *snd_lab = lv_obj_get_child(s_snd_btn, 0);
+    if (snd_lab) {
+        lv_obj_set_style_text_font(snd_lab, &lv_font_montserrat_14, 0);
+    }
+
+    /* Seiten-Buttons (automatisch sichtbar ab >3 Apps, aussen neben Sprache/Ton) */
     s_page_prev_btn = app_make_btn(scr, "<", on_page_btn, (void *)(intptr_t)-1);
-    lv_obj_set_size(s_page_prev_btn, 52, 36);
-    lv_obj_align(s_page_prev_btn, LV_ALIGN_TOP_MID, -108, 344);
+    lv_obj_set_size(s_page_prev_btn, 42, 36);
+    lv_obj_align(s_page_prev_btn, LV_ALIGN_TOP_MID, -144, 344);
     app_set_hidden(s_page_prev_btn, 1);
 
     s_page_next_btn = app_make_btn(scr, ">", on_page_btn, (void *)(intptr_t)1);
-    lv_obj_set_size(s_page_next_btn, 52, 36);
-    lv_obj_align(s_page_next_btn, LV_ALIGN_TOP_MID, 108, 344);
+    lv_obj_set_size(s_page_next_btn, 42, 36);
+    lv_obj_align(s_page_next_btn, LV_ALIGN_TOP_MID, 144, 344);
     app_set_hidden(s_page_next_btn, 1);
 
     /* Alle registrierten Apps initialisieren (starten versteckt) */
