@@ -7,6 +7,7 @@
 #include "dungeon_app.h"
 #include "esp_log.h"
 #include "lvgl.h"
+#include "magic8_app.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -17,6 +18,7 @@ static const char *TAG = "launcher";
 static const AppDesc *const k_apps[] = {
     &k_dungeon_app,
     &k_dice_app,
+    &k_magic8_app,
 };
 
 #define APP_COUNT ((int)(sizeof(k_apps) / sizeof(k_apps[0])))
