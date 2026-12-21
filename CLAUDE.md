@@ -1,4 +1,6 @@
-# CLAUDE.md — Tami
+# CLAUDE.md — Tami (Historical Upstream Spec)
+
+> **Note:** This document describes the original upstream *Tami* idle-RPG specification (`app/` and `host/` desk simulator). The current ESP32-S3 device firmware in `device/` has been rebuilt into the playable **Pocket D20** multi-app suite (Launcher, Dungeon D20, Dice Bag, Magic 8-Ball, DE/EN i18n, ES8311 synth audio) — see [`README.md`](README.md) and [`device/README.md`](device/README.md).
 
 ## Project Overview
 

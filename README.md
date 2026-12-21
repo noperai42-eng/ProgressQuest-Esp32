@@ -1,85 +1,95 @@
-# ProgressQuest Esp32
+# Pocket D20 (ProgressQuest-Esp32)
 
-A **pocket Progress Quest** for the Waveshare **ESP32-S3-Touch-AMOLED-1.75**
-(round 466×466 capacitive AMOLED). One original fantasy adventurer (orc, elf,
-human, undead) kills, loots, sells, and quests by themselves. You watch the
-bar. Richer than the 2002 original: a living figure, stats that matter,
-optional camp. Not Warcraft-branded. The firmware and desk sim are named Tami.
-Spec: [`CLAUDE.md`](CLAUDE.md).
+Eine spielbare **Fantasy- & Tabletop-Suite** für das **Waveshare ESP32-S3-Touch-AMOLED-1.75** (rundes 466×466 AMOLED-Touchdisplay) auf Basis von ESP-IDF v5.5 und LVGL 9.
 
-## This board
+Die Firmware startet in einen erweiterbaren **App-Launcher (`POCKET D20`)** mit globaler **DE / EN Sprachumschaltung**, **synthetischen Audio-Soundeffekten** (über den eingebauten ES8311-Lautsprecher) und drei vollwertigen Apps:
 
-| Piece | Chip / bus |
-| --- | --- |
-| MCU | ESP32-S3R8, 240 MHz, dual-core + LP core |
-| Display | CO5300 QSPI AMOLED, 466×466 |
-| Touch | CST9217 (I2C) |
-| Power | AXP2101 + 3.7 V battery connector |
-| Motion | QMI8658 6-axis IMU |
-| Clock | PCF85063 RTC |
-| Audio | ES8311 speaker + ES7210 dual mics |
-| Storage | microSD (1-bit SDMMC) |
+1. **Dungeon D20** – Rundenbasierter D&D-W20-Dungeon-Crawler (ersetzt die ursprüngliche Idle-Simulation auf dem Gerät)
+2. **Würfel-Beutel / Dice Bag** – Polyedrischer Tabletop-Würfler (W4 bis W100) mit Animation, Highlights und Verlauf
+3. **Magic 8-Ball** – Schüttel-Orakel über den eingebauten QMI8658-Sensor mit 156 zweisprachigen Antworten
 
-## Desk simulator (no board)
+---
 
-The Progress Quest loop builds and runs on this Mac. Same `app/` the firmware will call.
+## Apps & Features im Überblick
 
-```bash
-make test                          # host unit tests
-make sim                           # CLI desk
-make gfx                           # 466×466 round window (SDL2)
-./build/tami-sim --hours 8 --people orc --calling warrior --seed 1
-./build/tami-gfx --seed 1          # click camp/bag/log/sheet/pets; space pep
-./build/tami-gfx --pet toad --menu pets
-./build/tami-gfx --people elf --armor plate --field moonwood
-./build/tami-gfx --mob wight --screenshot /tmp/wight.bmp
-./build/tami-gfx --menu hatch --screenshot docs/screenshots/menu-hatch.bmp
-./build/tami-gfx --menu camp --screenshot docs/screenshots/menu-care.bmp
-./build/tami-gfx --hours 8 --menu log --no-card --screenshot docs/screenshots/menu-log.bmp
-./build/tami-gfx --hours 8 --menu sheet --no-card --screenshot docs/screenshots/menu-sheet.bmp
-./build/tami-gfx --hours 8 --seed 1 --screenshot /tmp/tami.bmp
+### Hauptmenü (Launcher)
+- **Modulares App-Host-System** ([app_host.h](device/main/app_host.h), [ui.c](device/main/ui.c)) – neue Apps lassen sich über einen Eintrag in `k_apps[]` ergänzen (automatisches Paging ab > 3 Apps).
+- **Globale Sprachumschaltung (`DE / EN`)** ([app_lang.h](device/main/app_lang.h), [app_lang.c](device/main/app_lang.c)) – direkt im Launcher umschaltbar, gilt sofort für alle Apps und wird dauerhaft im NVS gespeichert (`pocket_cfg/lang`).
+- **Globaler Ton-Schalter (`Ton: AN/AUS` bzw. `SFX: ON/OFF`)** ([app_audio.h](device/main/app_audio.h), [app_audio.c](device/main/app_audio.c)) – dauerhaft im NVS gespeichert (`pocket_cfg/snd`).
+- **Navigation**: Touch-Steuerung (`LV_EVENT_PRESSED`) sowie Seitentasten (`BOOT` / `PWR`). Rückkehr ins Hauptmenü aus jeder App per **`< Menue` / `< Menu`**-Button oben oder **langes Drücken der `BOOT`-Taste (~800 ms)**.
+
+### 1. Dungeon D20 (`dungeon.h/.c`, `dungeon_app.h/.c`)
+- **Charakterwahl**: 4 Rassen (*Mensch/Human, Ork/Orc, Elf, Untoter/Undead*) × 4 Klassen (*Krieger/Warrior, Jäger/Ranger, Magier/Mage, Schurke/Rogue*) mit Rassen-/Klassenboni, Live-Stat-Vorschau (`HP / AC / +ATK`) und Paper-Doll-Vorschau.
+- **Dungeon-Struktur**: Wechselnde Biome (*Greenroad, Ironpit, Moonwood, Barrow, Ashfen*), 5 Räume pro Ebene (Kampf, Schatztruhe mit W20-Wurf & Fallenrisiko, Lagerfeuer, Raum 5 = Boss).
+- **Rundenbasierter W20-Kampf**: Transparente `W20 + ATK vs. AC`-Würfe, Nat-20-Krit, Nat-1-Patzer, Gegner-Absichten (*Angriff / Schwerer Hieb / Heilung*), 4 Aktionen (*Angriff, Blocken mit +5 AC & Cooldown-Verkürzung, klassenspezifische Spezialfähigkeit, Heiltrank als Bonusaktion*).
+- **Sichtbare Ausrüstung & Fortschritt**: Upgrades für Rüstung (Stoff → Leder → Kette → Platte), Waffen (Stab → Streitbeil → Stahlspeer → Runenklinge), Helme (Kappe → Haube → Eisenhelm) und Schilde (Rundschild → Turmschild) werden live auf der Heldenfigur dargestellt.
+- **Run-Verwaltung**: Laufende Runs bleiben beim Wechsel ins Hauptmenü im RAM erhalten; über den **`Neu` / `Reset`**-Button (mit Bestätigungsdialog `Neuer Run? Ja / Nein` bzw. `New Run? Yes / No`) kann jederzeit sauber neu gestartet werden.
+- **Soundeffekte**: Kampf- & Loot-SFX (Treffer, Krit, Nat 1, Block, Heiltrank/Lagerfeuer, Münzen/Schatz, Level-Up, Game Over).
+
+### 2. Würfel-Beutel / Dice Bag (`dice_app.h/.c`)
+- **Würfeltypen**: `W4`, `W6`, `W8`, `W10`, `W12`, `W20`, `W100` (auf Englisch `d4`–`d100`) sowie **1× bis 4× Würfel** gleichzeitig.
+- **Feedback**: Kurze sichtbare Würfel-Durchlauf-Animation (~480 ms) mit Würfel-Klappern, große 32-px-Ergebniszahl plus Einzelwurf-Aufschlüsselung bei mehreren Würfeln.
+- **D&D-W20-Highlights**: **Nat 20** in **Gold** (mit Funken-Effekt & Fanfare), **Nat 1** in **Rot** (mit Patzer-Sound) sowie kompakter **Verlauf** der letzten 4 Würfe.
+- **Seitentasten**: `PWR` würfelt, kurzes `BOOT` wechselt den Würfeltyp.
+
+### 3. Magic 8-Ball (`magic8_app.h/.c`, `magic8_art.h/.c`, `magic8_answers.h`, `imu_qmi8658.h/.c`)
+- **Bewegungssteuerung (QMI8658 IMU)**: Schütteln, kräftiges Schütteln (Easter Eggs), Face-Down-Flip (umdrehen & wieder aufrichten) sowie Neigungs-Parallaxe und Feder-Physik für die schwimmende „8“ — zusätzlich per Tippen oder `PWR` auslösbar.
+- **3 Modi**: **Orakel / Oracle** (mit Common, Rare, Legendary inkl. Gold-Funken, Glitch-Effekt und Secret Easter Eggs), **Klassik / Classic** (die 20 klassischen Magic-8-Ball-Antworten) und **Roast** (mit eigenem Roast-Design).
+- **156 zweisprachige Antworten (DE / EN)**: Direkt an die globale NVS-Sprache gekoppelt (inkl. schnellem `DE`/`EN`-Umschalter am unteren Rand).
+- **Animationen & Effekte**: 5 Raritäts-Dreiecke, 16-Frame-Taumelwürfel, aufsteigende Blasen, goldene Legendary-Funken sowie mystischer Chime bzw. Legendary-Arpeggio beim Aufdecken der Antwort.
+- **Kompakte Assets ohne SD-Karte**: Alle 26 hochauflösenden Original-Grafiken liegen zlib-komprimiert (~355 KB) im internen 16-MB-Flash (`device/main/embed_m8/*.imgz`) und werden beim Öffnen der App bedarfsgerecht in PSRAM entpackt und beim Verlassen wieder freigegeben.
+
+### Synthetisches Audio-System (`app_audio.h/.c`)
+- Nutzt den eingebauten **ES8311 DAC** und **NS4150B-Verstärker** über `bsp_audio_codec_speaker_init()` (I2S1, 22050 Hz, 16-bit Mono).
+- Alle 13 Soundeffekte (UI-Klick, Würfel-Klappern, Nat-20-Fanfare, Nat-1-Patzer, Magic-8-Ball-Chime & Legendary-Arpeggio, Treffer, Krit, Block, Heiltrank, Münzen, Level-Up, Game Over) werden direkt per PCM-Synthese in einem eigenen FreeRTOS-Task (`app_sfx`) erzeugt — ohne MP3/WAV-Dateien und ohne UI-Ruckler. Im Leerlauf wird der Ausgang automatisch gemutet.
+
+---
+
+## Hardware (Waveshare ESP32-S3-Touch-AMOLED-1.75)
+
+| Komponente | Chip / Bus | Verwendung in Pocket D20 |
+| --- | --- | --- |
+| MCU | ESP32-S3R8, 240 MHz, 16 MB Flash, 8 MB Octal PSRAM | Firmware, LVGL 9, PSRAM-Asset-Entpacken |
+| Display | CO5300 QSPI AMOLED, 466×466 rund | Launcher, Sprites, Animationen |
+| Touch | CST9217 (I2C, `0x5A`) | Alle Touch-Buttons (`LV_EVENT_PRESSED`) |
+| Motion | QMI8658 6-Achsen-IMU (I2C, `0x6B`) | Magic 8-Ball Schütteln, Flip & Neigung |
+| Audio | ES8311 Codec (I2S1 + I2C) + NS4150B Amp (`GPIO46`) | Synthetische Retro-/Fantasy-SFX |
+| Tasten | `BOOT` (`GPIO0`), `PWR` (TCA9554 P4) | Schnellsteuerung & langes `BOOT` = Hauptmenü |
+| Power / RTC / SD | AXP2101, PCF85063, microSD (1-bit SDMMC) | Hardware auf dem Board vorhanden |
+
+Partitionstabelle ([device/partitions.csv](device/partitions.csv)): `factory` = **6 MB**, `storage` (SPIFFS) = **9 MB**, `nvs` = 24 KB.
+
+---
+
+## Build & Flash (ESP-IDF v5.5.x)
+
+Details zur Firmware-Struktur stehen in [`device/README.md`](device/README.md).
+
+### Windows (PowerShell mit lokalem ESP-IDF v5.5.2)
+```powershell
+# Falls eine neuere System-Python-Version im PATH liegt, IDF-Python voranstellen:
+$env:PATH = "C:\Users\stone\.espressif\tools\idf-python\3.11.2;" + $env:PATH
+. C:\Users\stone\esp\v5.5.2\esp-idf\export.ps1
+cd device
+idf.py build
+idf.py -p COM5 flash
 ```
 
-Painted people × armor references: [`assets/art/README.md`](assets/art/README.md). Contact sheet: [`docs/screenshots/armor-set.png`](docs/screenshots/armor-set.png).
-
-Feature roadmap (many releases): [`docs/FEATURES.md`](docs/FEATURES.md).
-Progress Quest reference (not linked in): `vendor/pq-cli`.
-
-Device hatchling (ESP-IDF, same `app/`):
-
+### Linux / macOS
 ```bash
-make device
-./scripts/flash-device.sh /dev/cu.usbmodem1101
-make device-cli                    # USB REPL (rate / tick / hours / status)
-./scripts/device-cli.py watch 60   # 60 sim-seconds per real second while plugged in
-make paths                         # 16 hatchlings × 8h work day + late game
-./scripts/progress-harness.py --device   # same paths on the hooked-up disc
-make harness-device                # alias
+cd device
+. $IDF_PATH/export.sh
+idf.py set-target esp32s3
+idf.py build
+idf.py -p /dev/ttyACM0 flash monitor
 ```
 
-The product is a **side companion**: hatch one heart, leave it on the desk through a work day, pick it up at lunch and read **log** (the story so far). **Sheet** is stats plus worn gear and updates as kills land; scroll with **PWR** / **BOOT**. Tap the field name on home to travel. **Camp** is optional — they rest on their own. Pets **gone** warns once before it actually banishes them. Every people × calling finishes an 8h day at about level 10, Act I, with a toad at heel; a long weekend on the desk reaches Act V in Ashfen. Rare and legendary drops sparkle on the figure (`--gleam` to preview). Found companions are still later — pets are the company for now.
+### Hinweis zum historischen Desktop-Simulator (`app/` & `host/`)
+Die ursprüngliche Idle-RPG-Simulation (*Tami*) aus dem Upstream-Projekt liegt weiterhin in `app/` und `host/` (inkl. `Makefile`-Targets `make test`, `make sim`, `make gfx`) sowie dem ursprünglichen Werks-Backup unter `backups/20260920-144530/full-flash.bin`. Auf dem ESP32-S3-Board läuft seit dem Umbau das hier beschriebene **Pocket D20**.
 
-Plugged in over USB, the disc runs **20×** by default so kills and menus can be watched. Unplug and it drops back to 1 sim second per real second. `rate 1` forces pocket speed while still on the cable; `auto` restores the USB/unplug behaviour. The device harness sets `rate 1` while it gulps `hours 8` so the UART is not racing the story dump.
+---
 
-Factory restore: `./scripts/restore-flash.sh backups/20260920-144530/full-flash.bin`.
+## Lizenzen & Credits
 
-## Factory backup (do this before flashing)
-
-The original flash image from 2026-09-20 is in
-`backups/20260920-144530/full-flash.bin`. Restore it with:
-
-```bash
-./scripts/restore-flash.sh backups/20260920-144530/full-flash.bin
-```
-
-Take a new dump with `./scripts/backup-flash.sh`.
-
-## Prior art
-
-The idle loop follows [Progress Quest](https://progressquest.com/) by Eric Fredricksen (MIT, [license.txt](http://progressquest.com/license.txt); Delphi source [bitbucket.org/grumdrig/pq](https://bitbucket.org/grumdrig/pq)) and the later CLI port [pq-cli](https://github.com/rr-/pq-cli) by Marcin Kurczewski (MIT, 2018). This tree does not copy their joke races or word lists. Citations: [`NOTICE`](NOTICE), [`docs/prior-art.md`](docs/prior-art.md).
-
-This exact board already has a Tamagotchi-class firmware ([TamaPoke](https://github.com/socquique/TamaPoke)), a production LVGL OS ([PrintSphere](https://github.com/cptkirki/PrintSphere)), and first-party Xiaozhi/Brookesia.
-
-## License
-
-[MIT](LICENSE). Copyright (c) 2026 noperai42-eng.
+- **Projekt-Code**: [MIT License](LICENSE) — Copyright (c) 2026 noperai42-eng (Upstream-Basis *ProgressQuest-Esp32 / Tami*) und Erweiterungen in diesem Repository.
+- **Drittanbieter, Vorlagen & Assets**: Alle vollständigen Lizenz- und Urheberrechtshinweise — insbesondere für **Magic 8 Ball** (Code: MIT; übernommene Grafik-Assets in `device/main/embed_m8/*.imgz`: **CC BY-NC-SA 4.0**, Copyright (c) 2026 Razvan Costache), **Waveshare BSP**, **LVGL**, **ESP-IDF / Espressif-Komponenten** sowie die historischen **Progress Quest / pq-cli**-Referenzen — finden sich in [`NOTICE`](NOTICE).

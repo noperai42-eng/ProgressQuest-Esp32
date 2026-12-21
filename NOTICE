@@ -1,11 +1,20 @@
-ProgressQuest Esp32 is original code (the firmware and desk sim are named Tami).
-It is not a copy of Progress Quest's races, word lists, or spell names.
+ProgressQuest Esp32 (now extended as Pocket D20 on the device) builds on original
+code from the Tami firmware and desk simulator. It is not a copy of Progress Quest's
+races, word lists, or spell names.
 
-This project is licensed under the MIT License. See LICENSE.
+This project's code is licensed under the MIT License. See LICENSE.
 
-Prior art for the idle-RPG idea and loop:
+================================================================================
+Original Upstream & Prior Art
+================================================================================
 
-Progress Quest
+ProgressQuest-Esp32 / Tami
+  Copyright (c) 2026 noperai42-eng
+  Licensed under the MIT License (see LICENSE).
+  Provides the original ESP32-S3 device base, hardware glue, fantasy sprite assets
+  (device/main/art.c, device/main/embed/*.img), and host desk simulator (app/, host/).
+
+Progress Quest (prior art for the original idle-RPG concept)
   Copyright (c) 2002-2004 Eric Fredricksen
   Copyright (c) 2022 Eric Fredricksen (version 6.4, dist/license.txt)
   https://progressquest.com/
@@ -19,3 +28,40 @@ pq-cli
   Licensed under the MIT License.
   A command-line reimplementation of Progress Quest. A local checkout may
   exist at vendor/pq-cli for reference. It is not part of this repository.
+
+================================================================================
+Third-Party Projects, Libraries & Assets
+================================================================================
+
+Magic 8 Ball (adapted for the Magic 8-Ball Launcher App)
+  Original author: Copyright (c) 2026 Razvan Costache
+  Referenced repository: https://github.com/Stonerrock/magic-8-ball
+  - Code, state choreography, QMI8658 orientation/shake tuning & answer texts
+    (adapted into device/main/magic8_app.c, device/main/magic8_answers.h,
+    device/main/imu_qmi8658.c):
+    Licensed under the MIT License.
+  - Visual art assets (sphere, liquid window, 8-discs, specular highlight,
+    rarity triangles, and 16 tumbling-die frames packed into
+    device/main/embed_m8/*.imgz via scripts/pack-magic8-art.py):
+    Licensed under Creative Commons Attribution-NonCommercial-ShareAlike 4.0
+    International (CC BY-NC-SA 4.0):
+    https://creativecommons.org/licenses/by-nc-sa/4.0/
+    Note: These art assets are for non-commercial use only; derivatives must
+    credit the original author and be shared under the same license.
+
+Waveshare ESP32-S3-Touch-AMOLED-1.75 Board Support Package & Touch Driver
+  Components: waveshare/esp32_s3_touch_amoled_1_75, waveshare/esp_lcd_touch_cst9217
+  https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75
+  Licensed under the Apache License 2.0 (see managed component metadata).
+
+LVGL (Light and Versatile Graphics Library, v9.x)
+  Copyright (c) LVGL Kft
+  https://lvgl.io/
+  Licensed under the MIT License.
+
+ESP-IDF & Espressif Managed Components
+  Copyright (c) Espressif Systems (Shanghai) Co., Ltd.
+  Includes ESP-IDF v5.5, espressif/esp_codec_dev, espressif/esp_lcd_co5300,
+  espressif/esp_io_expander, espressif/esp_io_expander_tca9554,
+  espressif/esp_lvgl_adapter, espressif/zlib, and related drivers.
+  Licensed under the Apache License 2.0 (and zlib License for zlib).
