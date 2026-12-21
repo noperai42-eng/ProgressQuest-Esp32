@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pocket D20 — Web-Flasher</title>
+  <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+  <style>
+    :root {
+      --bg: #0b0910;
+      --bg-glow: #1a1426;
+      --card: #14101d;
+      --card-border: #382e47;
+      --gold: #f3c969;
+      --gold-dim: #b99346;
+      --text: #f3ecdc;
+      --muted: #b6aa93;
+      --danger: #e56b6f;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 50% 0%, #241b35 0%, rgba(26, 20, 38, 0.4) 42%, transparent 70%),
+        var(--bg);
+      line-height: 1.55;
+      padding: 24px 16px 48px;
+    }
+
+    .wrap {
+      max-width: 820px;
+      margin: 0 auto;
+    }
+
+    .topbar {
+      display: flex;
+      justify-content: flex-end;
+      margin-bottom: 12px;
+    }
+
+    .lang-btn {
+      background: var(--card);
+      color: var(--gold);
+      border: 1px solid var(--gold-dim);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      letter-spacing: 0.04em;
+    }
+    .lang-btn:hover { background: #221a30; }
+
+    .hero {
+      text-align: center;
+      padding: 28px 20px 32px;
+      border: 1px solid var(--card-border);
+      border-radius: 22px;
+      background: linear-gradient(180deg, rgba(28, 21, 40, 0.92), rgba(16, 12, 24, 0.96));
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+      margin-bottom: 24px;
+    }
+
+    .orb {
+      width: 112px;
+      height: 112px;
+      margin: 0 auto 18px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: radial-gradient(circle at 35% 30%, #2d2342, #0d0a14 70%);
+      border: 3px solid var(--gold);
+      box-shadow: 0 0 28px rgba(243, 201, 105, 0.25), inset 0 0 18px rgba(243, 201, 105, 0.14);
+      font-weight: 800;
+      font-size: 1.85rem;
+      letter-spacing: 0.05em;
+      color: var(--gold);
+    }
+
+    h1 {
+      font-size: clamp(2rem, 5vw, 2.75rem);
+      color: var(--gold);
+      letter-spacing: 0.04em;
+      margin-bottom: 8px;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      max-width: 580px;
+      margin: 0 auto 18px;
+      font-size: 1.02rem;
+    }
+
+    .hw-badge {
+      display: inline-block;
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--card-border);
+      background: rgba(11, 9, 16, 0.75);
+      color: var(--text);
+      font-size: 0.86rem;
+      margin-bottom: 24px;
+    }
+
+    .hw-badge strong { color: var(--gold); }
+
+    .install-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .install-btn {
+      background: linear-gradient(180deg, #f3c969, #c89836);
+      color: #161108;
+      border: none;
+      border-radius: 14px;
+      padding: 15px 34px;
+      font-size: 1.08rem;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(243, 201, 105, 0.28);
+      transition: transform 0.12s ease, filter 0.12s ease;
+    }
+    .install-btn:hover { transform: translateY(-1px); filter: brightness(1.06); }
+    .install-btn:active { transform: translateY(0); }
+
+    .ewt-msg {
+      margin-top: 8px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid rgba(229, 107, 111, 0.45);
+      background: rgba(229, 107, 111, 0.12);
+      color: #ffd5d6;
+      font-size: 0.9rem;
+      max-width: 520px;
+    }
+
+    .ver {
+      color: var(--muted);
+      font-size: 0.84rem;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 16px;
+      padding: 18px 20px;
+    }
+
+    .card h2 {
+      font-size: 1.08rem;
+      color: var(--gold);
+      margin-bottom: 6px;
+    }
+
+    .card p {
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    .steps {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 16px;
+      padding: 20px 22px;
+      margin-bottom: 24px;
+    }
+
+    .steps h2 {
+      font-size: 1.15rem;
+      color: var(--gold);
+      margin-bottom: 12px;
+    }
+
+    .steps ol {
+      padding-left: 20px;
+      color: var(--text);
+      font-size: 0.94rem;
+    }
+
+    .steps li { margin-bottom: 8px; }
+
+    .note {
+      margin-top: 12px;
+      padding: 10px 14px;
+      border-left: 3px solid var(--gold-dim);
+      background: rgba(243, 201, 105, 0.06);
+      border-radius: 0 8px 8px 0;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.85rem;
+      padding-top: 8px;
+    }
+
+    footer a {
+      color: var(--gold);
+      text-decoration: none;
+    }
+    footer a:hover { text-decoration: underline; }
+
+    code {
+      background: rgba(255, 255, 255, 0.08);
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-size: 0.88em;
+      color: var(--text);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <button id="langToggle" class="lang-btn" type="button">DE / EN</button>
+    </div>
+
+    <header class="hero">
+      <div class="orb">D20</div>
+      <h1>Pocket D20</h1>
+      <p class="subtitle" data-de="Die Fantasy- &amp; Tabletop-Suite für dein rundes 466×466 AMOLED-Board — direkt im Browser per USB-C installierbar."
+         data-en="The fantasy &amp; tabletop suite for your round 466×466 AMOLED board — install directly from your browser via USB-C."></p>
+
+      <div class="hw-badge">
+        <strong>Waveshare ESP32-S3-Touch-AMOLED-1.75</strong> &middot; 466&times;466 &middot; 16 MB Flash &middot; 8 MB PSRAM
+      </div>
+
+      <div class="install-box">
+        <esp-web-install-button manifest="./manifest.json">
+          <button slot="activate" class="install-btn" id="installLabel" type="button"
+                  data-de="Pocket D20 flashen" data-en="Install Pocket D20"></button>
+          <div slot="unsupported" class="ewt-msg"
+               data-de="Dein Browser unterstützt kein Web Serial. Bitte nutze Chrome, Edge, Brave oder Opera am Desktop."
+               data-en="Your browser does not support Web Serial. Please use Chrome, Edge, Brave, or Opera on desktop."></div>
+          <div slot="not-allowed" class="ewt-msg"
+               data-de="Web-Flasher funktioniert nur über HTTPS (GitHub Pages) oder localhost."
+               data-en="Web flashing requires HTTPS (GitHub Pages) or localhost."></div>
+        </esp-web-install-button>
+        <div class="ver"
+             data-de="Firmware v0.5.0 · Bootloader + Partitionstabelle (6 MB/9 MB) + App (komplett gemergt)"
+             data-en="Firmware v0.5.0 · Bootloader + Partition Table (6 MB/9 MB) + App (merged image)"></div>
+      </div>
+    </header>
+
+    <section class="grid">
+      <article class="card">
+        <h2>Dungeon D20</h2>
+        <p data-de="Rundenbasierter D&amp;D-W20-Dungeon-Crawler mit 4 Rassen, 4 Klassen, 5 Biomen, sichtbaren Ausrüstungs-Upgrades, Bosskämpfen und Reset-Dialog."
+           data-en="Turn-based D&amp;D d20 dungeon crawler with 4 races, 4 classes, 5 biomes, visible gear upgrades, boss fights, and reset confirmation."></p>
+      </article>
+      <article class="card">
+        <h2 data-de="Würfel-Beutel" data-en="Dice Bag"></h2>
+        <p data-de="W4 bis W100, 1×–4× Würfel gleichzeitig, Roll-Animation, goldene Nat-20-Fanfare, roter Nat-1-Patzer und 4er-Verlauf."
+           data-en="d4 to d100, 1×–4× dice at once, roll animation, golden Nat 20 fanfare, red Nat 1 fumble, and 4-roll history."></p>
+      </article>
+      <article class="card">
+        <h2>Magic 8-Ball</h2>
+        <p data-de="Echte QMI8658-Schüttel- &amp; Flip-Steuerung, 3 Modi (Orakel, Klassik, Roast), 156 zweisprachige Antworten &amp; 16-Frame-Taumelwürfel — ohne SD-Karte."
+           data-en="Real QMI8658 shake &amp; flip controls, 3 modes (Oracle, Classic, Roast), 156 bilingual answers &amp; 16-frame tumbling die — no SD card needed."></p>
+      </article>
+      <article class="card">
+        <h2 data-de="DE / EN &amp; Audio-SFX" data-en="DE / EN &amp; Audio SFX"></h2>
+        <p data-de="Globale Sprachumschaltung und Ton-Schalter direkt im Launcher (NVS-gespeichert). 13 synthetische PCM-Sounds über ES8311."
+           data-en="Global language &amp; sound toggles right in the launcher (saved in NVS). 13 synthesized PCM sound effects via ES8311."></p>
+      </article>
+    </section>
+
+    <section class="steps">
+      <h2 data-de="So flasht du dein Board" data-en="How to flash your board"></h2>
+      <ol>
+        <li data-de="Schließe dein <strong>Waveshare ESP32-S3-Touch-AMOLED-1.75</strong> per USB-C-Datenkabel an den PC an."
+            data-en="Connect your <strong>Waveshare ESP32-S3-Touch-AMOLED-1.75</strong> to your PC with a USB-C data cable."></li>
+        <li data-de="Öffne diese Seite in <strong>Chrome, Edge, Brave oder Opera</strong> und klicke oben auf <em>Pocket D20 flashen</em>."
+            data-en="Open this page in <strong>Chrome, Edge, Brave, or Opera</strong> and click <em>Install Pocket D20</em> above."></li>
+        <li data-de="Wähle den angezeigten seriellen Port (z. B. <code>USB JTAG/serial debug unit</code>) und bestätige den Vorgang."
+            data-en="Select the serial port shown (e.g. <code>USB JTAG/serial debug unit</code>) and confirm."></li>
+        <li data-de="Das Board startet nach dem Flashen automatisch neu und öffnet den <strong>Pocket D20</strong> Launcher."
+            data-en="The board reboots automatically after flashing and opens the <strong>Pocket D20</strong> launcher."></li>
+      </ol>
+      <div class="note"
+           data-de="<strong>Hinweis:</strong> Beim ersten Wechsel von einer anderen Firmware wird das neue 6 MB / 9 MB Partitionslayout geschrieben (vorhandene NVS-Daten können dabei gelöscht werden). Falls der Port nicht reagiert: <code>BOOT</code> gedrückt halten, USB-C einstecken, loslassen und erneut starten."
+           data-en="<strong>Note:</strong> Switching from another firmware writes the new 6 MB / 9 MB partition layout (existing NVS data may be erased). If the port doesn't respond: hold <code>BOOT</code>, plug in USB-C, release, and try again."></div>
+    </section>
+
+    <footer>
+      <p>
+        <a href="https://github.com/Stonerrock/Pocket-D20" target="_blank" rel="noopener">GitHub: Stonerrock/Pocket-D20</a>
+        &middot;
+        <span data-de="Code: MIT License · Magic 8-Ball Assets: CC BY-NC-SA 4.0 (siehe NOTICE)"
+              data-en="Code: MIT License · Magic 8-Ball assets: CC BY-NC-SA 4.0 (see NOTICE)"></span>
+      </p>
+    </footer>
+  </div>
+
+  <script>
+    let lang = "de";
+    function applyLang() {
+      document.documentElement.lang = lang;
+      document.querySelectorAll("[data-de][data-en]").forEach((el) => {
+        el.innerHTML = el.getAttribute("data-" + lang);
+      });
+      document.getElementById("langToggle").textContent = lang === "de" ? "Sprache: DE → EN" : "Lang: EN → DE";
+    }
+    document.getElementById("langToggle").addEventListener("click", () => {
+      lang = lang === "de" ? "en" : "de";
+      applyLang();
+    });
+    applyLang();
+  </script>
+</body>
+</html>

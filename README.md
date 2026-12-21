@@ -1,6 +1,14 @@
-# Pocket D20 (ProgressQuest-Esp32)
+# Pocket D20
 
 Eine spielbare **Fantasy- & Tabletop-Suite** für das **Waveshare ESP32-S3-Touch-AMOLED-1.75** (rundes 466×466 AMOLED-Touchdisplay) auf Basis von ESP-IDF v5.5 und LVGL 9.
+
+## Web-Flasher (Direkt im Browser flashen)
+
+Du kannst die fertige Firmware ohne ESP-IDF direkt per USB-C im Browser installieren (**Chrome, Edge, Brave oder Opera** via ESP Web Tools):
+
+**[https://stonerrock.github.io/Pocket-D20/](https://stonerrock.github.io/Pocket-D20/)**
+
+Die statischen Seiten-Dateien sowie die gemergte ESP32-S3-Firmware (`pocket-d20-merged.bin`) liegen im Ordner [`docs/`](docs/) (`docs/index.html`, `docs/manifest.json`, `docs/firmware/pocket-d20-merged.bin`).
 
 Die Firmware startet in einen erweiterbaren **App-Launcher (`POCKET D20`)** mit globaler **DE / EN Sprachumschaltung**, **synthetischen Audio-Soundeffekten** (über den eingebauten ES8311-Lautsprecher) und drei vollwertigen Apps:
 
