@@ -1,5 +1,6 @@
 #include "dice_app.h"
 
+#include "app_lang.h"
 #include "art.h"
 #include "esp_random.h"
 
@@ -19,12 +20,15 @@ typedef struct {
 } DiceHistEntry;
 
 static const int k_die_sides[DICE_TYPE_COUNT] = {4, 6, 8, 10, 12, 20, 100};
-static const char *const k_die_labels[DICE_TYPE_COUNT] = {
+static const char *const k_die_de[DICE_TYPE_COUNT] = {
     "W4", "W6", "W8", "W10", "W12", "W20", "W100"
+};
+static const char *const k_die_en[DICE_TYPE_COUNT] = {
+    "d4", "d6", "d8", "d10", "d12", "d20", "d100"
 };
 
 static int s_active = 0;
-static int s_die_idx = 5;  /* Standard: W20 */
+static int s_die_idx = 5;  /* Standard: W20 / d20 */
 static int s_count = 1;    /* Standard: 1 Wuerfel (1..4) */
 static int s_anim_steps = 0;
 static int s_fx_ticks = 0;
@@ -45,6 +49,7 @@ static lv_obj_t *s_layer;
 static lv_obj_t *s_bg;
 static lv_obj_t *s_fx;
 static lv_obj_t *s_title_chip;
+static lv_obj_t *s_title_lab;
 static lv_obj_t *s_res_box;
 static lv_obj_t *s_res_tag;
 static lv_obj_t *s_res_num;
@@ -56,6 +61,10 @@ static lv_obj_t *s_hist_lab;
 static lv_obj_t *s_die_btn[DICE_TYPE_COUNT];
 static lv_obj_t *s_cnt_btn[DICE_MAX_COUNT];
 static lv_obj_t *s_roll_btn;
+
+static char die_prefix(void) {
+    return app_lang_is_en() ? 'd' : 'W';
+}
 
 static int roll_one(int sides) {
     return 1 + (int)(esp_random() % (uint32_t)sides);
@@ -117,32 +126,37 @@ static void apply_result_card_style(int mode) {
 
 static void render_history(void) {
     if (s_hist_len == 0) {
-        lv_label_set_text(s_hist_lab, "Verlauf: noch keine Wuerfe");
+        lv_label_set_text(s_hist_lab,
+                          app_tr("Verlauf: noch keine Wuerfe", "History: no rolls yet"));
         return;
     }
+    char p = die_prefix();
     char buf[128];
     size_t pos = 0;
     for (int i = 0; i < s_hist_len && pos < sizeof(buf); i++) {
         const DiceHistEntry *h = &s_hist[i];
         const char *mark = (h->crit > 0) ? "!" : (h->crit < 0 ? "*" : "");
         if (h->count > 1) {
-            pos += (size_t)snprintf(buf + pos, sizeof(buf) - pos, "%s%dW%d:%d%s",
-                                    (i > 0) ? "  " : "", h->count, h->sides, h->sum, mark);
+            pos += (size_t)snprintf(buf + pos, sizeof(buf) - pos, "%s%d%c%d:%d%s",
+                                    (i > 0) ? "  " : "", h->count, p, h->sides, h->sum, mark);
         } else {
-            pos += (size_t)snprintf(buf + pos, sizeof(buf) - pos, "%sW%d:%d%s",
-                                    (i > 0) ? "  " : "", h->sides, h->sum, mark);
+            pos += (size_t)snprintf(buf + pos, sizeof(buf) - pos, "%s%c%d:%d%s",
+                                    (i > 0) ? "  " : "", p, h->sides, h->sum, mark);
         }
     }
     lv_label_set_text(s_hist_lab, buf);
 }
 
 static void render_selectors(void) {
+    lv_label_set_text(s_title_lab, app_tr("WUERFEL-BEUTEL", "DICE BAG"));
     for (int i = 0; i < DICE_TYPE_COUNT; i++) {
+        app_set_btn_text(s_die_btn[i], app_tr(k_die_de[i], k_die_en[i]));
         app_style_btn(s_die_btn[i], (i == s_die_idx) ? 1 : 0);
     }
     for (int i = 0; i < DICE_MAX_COUNT; i++) {
         app_style_btn(s_cnt_btn[i], (i + 1 == s_count) ? 1 : 0);
     }
+    app_set_btn_text(s_roll_btn, app_tr("WUERFELN", "ROLL"));
     app_style_btn(s_roll_btn, s_anim_steps > 0 ? 0 : 1);
 }
 
@@ -150,28 +164,38 @@ static void render_idle_or_result(void) {
     char tag[48];
     char num[16];
     char det[64];
+    char p = die_prefix();
 
     if (!s_have_result) {
         apply_result_card_style(0);
-        snprintf(tag, sizeof(tag), "%dW%d bereit", s_count, k_die_sides[s_die_idx]);
+        snprintf(tag, sizeof(tag),
+                 app_tr("%d%c%d bereit", "%d%c%d ready"),
+                 s_count, p, k_die_sides[s_die_idx]);
         lv_label_set_text(s_res_tag, tag);
         lv_label_set_text(s_res_num, "--");
-        lv_label_set_text(s_res_detail, "Tippe WUERFELN oder PWR");
+        lv_label_set_text(s_res_detail,
+                          app_tr("Tippe WUERFELN oder PWR", "Tap ROLL or press PWR"));
         return;
     }
 
     int mode = 0;
     if (s_last_sides == 20 && s_last_nat20 && s_last_nat1) {
         mode = 2;
-        snprintf(tag, sizeof(tag), "%dW20 - NAT 20 & NAT 1!", s_last_count);
+        snprintf(tag, sizeof(tag), "%d%c20 - NAT 20 & NAT 1!", s_last_count, p);
     } else if (s_last_sides == 20 && s_last_nat20) {
         mode = 2;
-        snprintf(tag, sizeof(tag), "%dW20 - NAT 20 KRIT!", s_last_count);
+        snprintf(tag, sizeof(tag),
+                 app_tr("%d%c20 - NAT 20 KRIT!", "%d%c20 - NAT 20 CRIT!"),
+                 s_last_count, p);
     } else if (s_last_sides == 20 && s_last_nat1) {
         mode = 3;
-        snprintf(tag, sizeof(tag), "%dW20 - NAT 1 PATZER!", s_last_count);
+        snprintf(tag, sizeof(tag),
+                 app_tr("%d%c20 - NAT 1 PATZER!", "%d%c20 - NAT 1 FUMBLE!"),
+                 s_last_count, p);
     } else {
-        snprintf(tag, sizeof(tag), "%dW%d Ergebnis", s_last_count, s_last_sides);
+        snprintf(tag, sizeof(tag),
+                 app_tr("%d%c%d Ergebnis", "%d%c%d Result"),
+                 s_last_count, p, s_last_sides);
     }
     apply_result_card_style(mode);
 
@@ -183,11 +207,14 @@ static void render_idle_or_result(void) {
         format_roll_breakdown(s_last_rolls, s_last_count, det, sizeof(det));
         lv_label_set_text(s_res_detail, det);
     } else if (s_last_sides == 20 && s_last_nat20) {
-        lv_label_set_text(s_res_detail, "Kritischer Erfolg!");
+        lv_label_set_text(s_res_detail,
+                          app_tr("Kritischer Erfolg!", "Critical Success!"));
     } else if (s_last_sides == 20 && s_last_nat1) {
-        lv_label_set_text(s_res_detail, "Kritischer Fehlschlag!");
+        lv_label_set_text(s_res_detail,
+                          app_tr("Kritischer Fehlschlag!", "Critical Fumble!"));
     } else {
-        snprintf(det, sizeof(det), "Einzelwurf 1..%d", s_last_sides);
+        snprintf(det, sizeof(det),
+                 app_tr("Einzelwurf 1..%d", "Single roll 1..%d"), s_last_sides);
         lv_label_set_text(s_res_detail, det);
     }
 }
@@ -205,7 +232,9 @@ static void render_rolling_frame(void) {
     char num[16];
     char det[64];
     apply_result_card_style(1);
-    snprintf(tag, sizeof(tag), "Wuerfelt %dW%d...", s_count, sides);
+    snprintf(tag, sizeof(tag),
+             app_tr("Wuerfelt %d%c%d...", "Rolling %d%c%d..."),
+             s_count, die_prefix(), sides);
     snprintf(num, sizeof(num), "%d", sum);
     lv_label_set_text(s_res_tag, tag);
     lv_label_set_text(s_res_num, num);
@@ -259,7 +288,7 @@ static void finish_roll(void) {
 }
 
 static void start_roll(void) {
-    s_anim_steps = 6; /* 6 * 80ms = ~480ms sichtbare Durchlauf-Animation */
+    s_anim_steps = 6;
     render_selectors();
     render_rolling_frame();
 }
@@ -334,7 +363,7 @@ static void on_roll_btn(lv_event_t *e) {
 
 static void dice_app_init(const AppHostCtx *ctx) {
     s_active = 0;
-    s_die_idx = 5; /* W20 */
+    s_die_idx = 5;
     s_count = 1;
     s_anim_steps = 0;
     s_fx_ticks = 0;
@@ -348,16 +377,13 @@ static void dice_app_init(const AppHostCtx *ctx) {
     lv_obj_set_clickable(s_bg, false);
     app_set_img(s_bg, tami_art_portal_void(), 1);
 
-    /* App-Titel (sauber unterhalb des globalen < Menue Buttons) */
     s_title_chip = app_make_chip(s_layer, 0);
     lv_obj_align(s_title_chip, LV_ALIGN_TOP_MID, 0, 46);
-    lv_obj_t *tlab = lv_label_create(s_title_chip);
-    lv_label_set_text(tlab, "WUERFEL-BEUTEL");
-    lv_obj_set_style_text_color(tlab, lv_color_make(255, 232, 168), 0);
-    lv_obj_set_style_text_font(tlab, &lv_font_montserrat_16, 0);
-    lv_obj_center(tlab);
+    s_title_lab = lv_label_create(s_title_chip);
+    lv_obj_set_style_text_color(s_title_lab, lv_color_make(255, 232, 168), 0);
+    lv_obj_set_style_text_font(s_title_lab, &lv_font_montserrat_16, 0);
+    lv_obj_center(s_title_lab);
 
-    /* Zentrale Ergebniskarte */
     s_res_box = lv_obj_create(s_layer);
     lv_obj_set_size(s_res_box, 320, 108);
     lv_obj_align(s_res_box, LV_ALIGN_TOP_MID, 0, 198);
@@ -381,12 +407,10 @@ static void dice_app_init(const AppHostCtx *ctx) {
     lv_obj_set_style_text_font(s_res_detail, &lv_font_montserrat_14, 0);
     lv_obj_align(s_res_detail, LV_ALIGN_BOTTOM_MID, 0, 0);
 
-    /* Nat-20 Spark FX (niemals rotation/scale auf RGB565A8!) */
     s_fx = lv_image_create(s_layer);
     lv_obj_set_clickable(s_fx, false);
     lv_obj_set_hidden(s_fx, true);
 
-    /* Verlauf der letzten Wuerfe */
     s_hist_chip = app_make_chip(s_layer, 0);
     lv_obj_set_width(s_hist_chip, 326);
     lv_obj_align(s_hist_chip, LV_ALIGN_TOP_MID, 0, 312);
@@ -398,12 +422,11 @@ static void dice_app_init(const AppHostCtx *ctx) {
     lv_obj_set_style_text_font(s_hist_lab, &lv_font_montserrat_14, 0);
     lv_obj_center(s_hist_lab);
 
-    /* Wuerfel-Auswahl: Reihe 1 (W4, W6, W8, W10) + Reihe 2 (W12, W20, W100) */
     static const int dx[DICE_TYPE_COUNT] = {-108, -36, 36, 108, -86, 0, 86};
     static const int dy[DICE_TYPE_COUNT] = {80, 80, 80, 80, 120, 120, 120};
     static const int dw[DICE_TYPE_COUNT] = {66, 66, 66, 66, 78, 78, 78};
     for (int i = 0; i < DICE_TYPE_COUNT; i++) {
-        s_die_btn[i] = app_make_btn(ctx->scr, k_die_labels[i], on_die_pick, (void *)(intptr_t)i);
+        s_die_btn[i] = app_make_btn(ctx->scr, k_die_de[i], on_die_pick, (void *)(intptr_t)i);
         lv_obj_set_size(s_die_btn[i], dw[i], 34);
         lv_obj_align(s_die_btn[i], LV_ALIGN_TOP_MID, dx[i], dy[i]);
         lv_obj_set_ext_click_area(s_die_btn[i], 4);
@@ -413,7 +436,6 @@ static void dice_app_init(const AppHostCtx *ctx) {
         }
     }
 
-    /* Anzahl-Auswahl (1x .. 4x) */
     static const int cx[DICE_MAX_COUNT] = {-96, -32, 32, 96};
     static const char *const clab[DICE_MAX_COUNT] = {"1x", "2x", "3x", "4x"};
     for (int i = 0; i < DICE_MAX_COUNT; i++) {
@@ -427,7 +449,6 @@ static void dice_app_init(const AppHostCtx *ctx) {
         }
     }
 
-    /* Grosser WUERFELN-Button */
     s_roll_btn = app_make_btn(ctx->scr, "WUERFELN", on_roll_btn, NULL);
     lv_obj_set_size(s_roll_btn, 214, 56);
     lv_obj_align(s_roll_btn, LV_ALIGN_TOP_MID, 0, 350);
@@ -463,10 +484,8 @@ static void dice_app_side_key(int dir) {
         return;
     }
     if (dir > 0) {
-        /* PWR = Wuerfeln */
         start_roll();
     } else if (dir < 0 && s_anim_steps == 0) {
-        /* BOOT kurz = naechster Wuerfeltyp */
         s_die_idx = (s_die_idx + 1) % DICE_TYPE_COUNT;
         render_selectors();
         if (!s_have_result) {
@@ -498,8 +517,10 @@ static void dice_app_tick(void) {
 
 const AppDesc k_dice_app = {
     .id = "dice",
-    .title = "Wuerfel-Beutel",
-    .subtitle = "W4 bis W100 + Verlauf",
+    .title_de = "Wuerfel-Beutel",
+    .title_en = "Dice Bag",
+    .subtitle_de = "W4 bis W100 + Verlauf",
+    .subtitle_en = "d4 to d100 + History",
     .accent = 0,
     .init = dice_app_init,
     .enter = dice_app_enter,

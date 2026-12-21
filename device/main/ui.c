@@ -1,6 +1,7 @@
 #include "ui.h"
 
 #include "app_host.h"
+#include "app_lang.h"
 #include "art.h"
 #include "dice_app.h"
 #include "driver/gpio.h"
@@ -35,10 +36,13 @@ static lv_obj_t *s_home_layer;
 static lv_obj_t *s_home_bg;
 static lv_obj_t *s_home_title_chip;
 static lv_obj_t *s_home_sub_chip;
+static lv_obj_t *s_home_sub_lab;
 static lv_obj_t *s_home_hint_chip;
+static lv_obj_t *s_home_hint_lab;
 static lv_obj_t *s_app_btn[LAUNCHER_PAGE_SIZE];
 static lv_obj_t *s_app_title_lab[LAUNCHER_PAGE_SIZE];
 static lv_obj_t *s_app_sub_lab[LAUNCHER_PAGE_SIZE];
+static lv_obj_t *s_lang_btn;
 static lv_obj_t *s_page_prev_btn;
 static lv_obj_t *s_page_next_btn;
 
@@ -159,7 +163,15 @@ lv_obj_t *app_make_btn(lv_obj_t *parent, const char *txt, lv_event_cb_t cb, void
 static void render_launcher(void) {
     int in_home = (s_active_app < 0);
     app_set_hidden(s_home_layer, !in_home);
+    app_set_hidden(s_lang_btn, !in_home);
     app_set_hidden(s_back_btn, in_home);
+
+    /* Alle Texte an die globale Sprache anpassen */
+    lv_label_set_text(s_home_sub_lab, app_tr("Hauptmenue", "Main Menu"));
+    lv_label_set_text(s_home_hint_lab, app_tr("BOOT halten = Menue", "Hold BOOT = Menu"));
+    app_set_btn_text(s_back_btn, app_tr("< Menue", "< Menu"));
+    app_set_btn_text(s_lang_btn, app_tr("Sprache: DE", "Lang: EN"));
+    app_style_btn(s_lang_btn, 0);
 
     int total_pages = (APP_COUNT + LAUNCHER_PAGE_SIZE - 1) / LAUNCHER_PAGE_SIZE;
     if (total_pages < 1) {
@@ -178,9 +190,8 @@ static void render_launcher(void) {
         visible = LAUNCHER_PAGE_SIZE;
     }
 
-    /* Zentriere 2 Eintraege leicht tiefer fuer ausgewogene Optik */
-    int start_y = (visible <= 2) ? 156 : 132;
-    int step_y = (visible <= 2) ? 92 : 80;
+    int start_y = (visible <= 2) ? 136 : 104;
+    int step_y = (visible <= 2) ? 88 : 76;
 
     for (int i = 0; i < LAUNCHER_PAGE_SIZE; i++) {
         int idx = base + i;
@@ -190,8 +201,8 @@ static void render_launcher(void) {
             continue;
         }
         const AppDesc *app = k_apps[idx];
-        lv_label_set_text(s_app_title_lab[i], app->title);
-        lv_label_set_text(s_app_sub_lab[i], app->subtitle);
+        lv_label_set_text(s_app_title_lab[i], app_tr(app->title_de, app->title_en));
+        lv_label_set_text(s_app_sub_lab[i], app_tr(app->subtitle_de, app->subtitle_en));
         lv_obj_align(s_app_btn[i], LV_ALIGN_TOP_MID, 0, start_y + i * step_y);
         app_style_btn(s_app_btn[i], (idx == s_sel_app) ? 1 : app->accent);
     }
@@ -222,6 +233,10 @@ static void launch_app(int idx) {
     ESP_LOGI(TAG, "App gestartet: %s", k_apps[idx]->id);
 }
 
+void app_host_refresh_lang(void) {
+    app_set_btn_text(s_back_btn, app_tr("< Menue", "< Menu"));
+}
+
 void app_host_return_home(void) {
     if (s_active_app < 0) {
         return;
@@ -246,6 +261,15 @@ static void on_app_btn(lv_event_t *e) {
     int slot = (int)(intptr_t)lv_event_get_user_data(e);
     int idx = s_page * LAUNCHER_PAGE_SIZE + slot;
     launch_app(idx);
+}
+
+static void on_lang_btn(lv_event_t *e) {
+    (void)e;
+    if (s_active_app >= 0) {
+        return;
+    }
+    (void)app_lang_toggle();
+    render_launcher();
 }
 
 static void on_page_btn(lv_event_t *e) {
@@ -300,6 +324,8 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
     (void)rng;
     (void)now;
 
+    app_lang_init();
+
     lv_obj_t *scr = lv_screen_active();
     lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
@@ -327,7 +353,7 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
     app_set_img(s_home_bg, tami_art_portal_void(), 1);
 
     s_home_title_chip = app_make_chip(s_home_layer, 1);
-    lv_obj_align(s_home_title_chip, LV_ALIGN_TOP_MID, 0, 38);
+    lv_obj_align(s_home_title_chip, LV_ALIGN_TOP_MID, 0, 28);
     lv_obj_t *tlab = lv_label_create(s_home_title_chip);
     lv_label_set_text(tlab, "POCKET D20");
     lv_obj_set_style_text_color(tlab, lv_color_make(255, 224, 132), 0);
@@ -335,57 +361,65 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
     lv_obj_center(tlab);
 
     s_home_sub_chip = app_make_chip(s_home_layer, 0);
-    lv_obj_align(s_home_sub_chip, LV_ALIGN_TOP_MID, 0, 84);
-    lv_obj_t *slab = lv_label_create(s_home_sub_chip);
-    lv_label_set_text(slab, "Hauptmenue");
-    lv_obj_set_style_text_color(slab, lv_color_make(235, 224, 198), 0);
-    lv_obj_set_style_text_font(slab, &lv_font_montserrat_14, 0);
-    lv_obj_center(slab);
+    lv_obj_align(s_home_sub_chip, LV_ALIGN_TOP_MID, 0, 70);
+    s_home_sub_lab = lv_label_create(s_home_sub_chip);
+    lv_obj_set_style_text_color(s_home_sub_lab, lv_color_make(235, 224, 198), 0);
+    lv_obj_set_style_text_font(s_home_sub_lab, &lv_font_montserrat_14, 0);
+    lv_obj_center(s_home_sub_lab);
 
     s_home_hint_chip = app_make_chip(s_home_layer, 0);
-    lv_obj_align(s_home_hint_chip, LV_ALIGN_TOP_MID, 0, 396);
-    lv_obj_t *hlab = lv_label_create(s_home_hint_chip);
-    lv_label_set_text(hlab, "BOOT halten = Menue");
-    lv_obj_set_style_text_color(hlab, lv_color_make(176, 164, 142), 0);
-    lv_obj_set_style_text_font(hlab, &lv_font_montserrat_14, 0);
-    lv_obj_center(hlab);
+    lv_obj_align(s_home_hint_chip, LV_ALIGN_TOP_MID, 0, 392);
+    s_home_hint_lab = lv_label_create(s_home_hint_chip);
+    lv_obj_set_style_text_color(s_home_hint_lab, lv_color_make(176, 164, 142), 0);
+    lv_obj_set_style_text_font(s_home_hint_lab, &lv_font_montserrat_14, 0);
+    lv_obj_center(s_home_hint_lab);
 
     /* App-Menue-Buttons direkt auf scr (fuer zuverlaessigen Touch ohne Clipping) */
     for (int i = 0; i < LAUNCHER_PAGE_SIZE; i++) {
         lv_obj_t *b = lv_button_create(scr);
         app_style_btn(b, 0);
-        lv_obj_set_size(b, 276, 72);
+        lv_obj_set_size(b, 276, 68);
         lv_obj_set_clickable(b, true);
         lv_obj_set_scrollable(b, false);
-        lv_obj_set_ext_click_area(b, 14);
+        lv_obj_set_ext_click_area(b, 10);
         lv_obj_add_event_cb(b, on_app_btn, LV_EVENT_PRESSED, (void *)(intptr_t)i);
 
         lv_obj_t *tl = lv_label_create(b);
         lv_obj_set_style_text_color(tl, lv_color_make(255, 238, 190), 0);
         lv_obj_set_style_text_font(tl, &lv_font_montserrat_20, 0);
         lv_obj_set_clickable(tl, false);
-        lv_obj_align(tl, LV_ALIGN_TOP_MID, 0, 8);
+        lv_obj_align(tl, LV_ALIGN_TOP_MID, 0, 6);
 
         lv_obj_t *sl = lv_label_create(b);
         lv_obj_set_style_text_color(sl, lv_color_make(212, 200, 176), 0);
         lv_obj_set_style_text_font(sl, &lv_font_montserrat_14, 0);
         lv_obj_set_clickable(sl, false);
-        lv_obj_align(sl, LV_ALIGN_BOTTOM_MID, 0, -8);
+        lv_obj_align(sl, LV_ALIGN_BOTTOM_MID, 0, -6);
 
         s_app_btn[i] = b;
         s_app_title_lab[i] = tl;
         s_app_sub_lab[i] = sl;
     }
 
-    /* Seiten-Buttons (automatisch sichtbar ab >3 Apps) */
+    /* Globaler DE / EN Sprach-Umschalter direkt im Launcher */
+    s_lang_btn = app_make_btn(scr, "Sprache: DE", on_lang_btn, NULL);
+    lv_obj_set_size(s_lang_btn, 140, 36);
+    lv_obj_align(s_lang_btn, LV_ALIGN_TOP_MID, 0, 344);
+    lv_obj_set_ext_click_area(s_lang_btn, 10);
+    lv_obj_t *lang_lab = lv_obj_get_child(s_lang_btn, 0);
+    if (lang_lab) {
+        lv_obj_set_style_text_font(lang_lab, &lv_font_montserrat_14, 0);
+    }
+
+    /* Seiten-Buttons (automatisch sichtbar ab >3 Apps, links/rechts vom Sprach-Button) */
     s_page_prev_btn = app_make_btn(scr, "<", on_page_btn, (void *)(intptr_t)-1);
-    lv_obj_set_size(s_page_prev_btn, 64, 34);
-    lv_obj_align(s_page_prev_btn, LV_ALIGN_TOP_MID, -70, 356);
+    lv_obj_set_size(s_page_prev_btn, 52, 36);
+    lv_obj_align(s_page_prev_btn, LV_ALIGN_TOP_MID, -108, 344);
     app_set_hidden(s_page_prev_btn, 1);
 
     s_page_next_btn = app_make_btn(scr, ">", on_page_btn, (void *)(intptr_t)1);
-    lv_obj_set_size(s_page_next_btn, 64, 34);
-    lv_obj_align(s_page_next_btn, LV_ALIGN_TOP_MID, 70, 356);
+    lv_obj_set_size(s_page_next_btn, 52, 36);
+    lv_obj_align(s_page_next_btn, LV_ALIGN_TOP_MID, 108, 344);
     app_set_hidden(s_page_next_btn, 1);
 
     /* Alle registrierten Apps initialisieren (starten versteckt) */
@@ -416,7 +450,8 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
     render_launcher();
 
     s_host_tm = lv_timer_create(on_host_timer, 80, NULL);
-    ESP_LOGI(TAG, "Launcher bereit (%d Apps)", APP_COUNT);
+    ESP_LOGI(TAG, "Launcher bereit (%d Apps, Sprache=%s)", APP_COUNT,
+             app_lang_is_en() ? "EN" : "DE");
 }
 
 void tami_ui_side_key(int dir) {

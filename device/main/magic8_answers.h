@@ -104,7 +104,7 @@ static const M8Answer k_m8_answers[] = {
     {"THE UNIVERSE\nSHRUGS",    "DAS ALL\nZUCKT ACHSELN", M8_RARE, 0, 0, -8},
     {"BRUH.\nNO.",              "DIGGA.\nNEIN.",         M8_RARE, 0, 0,   8},
     {"ASK DAD.\nSERIOUSLY.",    "FRAG PAPA.\nERNSTHAFT.", M8_RARE, 0, 0, -8},
-    {"GIT\nGUD",                "GIT\nGUD",              M8_RARE, 0, 0,   8},
+    {"GIT\nGUD",                "WERD\nBESSER!",         M8_RARE, 0, 0,   8},
     {"NERF THAT\nIDEA",         "NERF DIESE\nIDEE",      M8_RARE, 0, 0,   4},
     {"BUFFERING...",            "LAEDT...",              M8_RARE, 0, 0, -10},
     {"+1000 AURA.\nYES.",       "+1000 AURA.\nJA.",      M8_RARE, 0, 0,   0},
@@ -131,8 +131,8 @@ static const M8Answer k_m8_answers[] = {
     {"ERROR 404:\nFUTURE NOT\nFOUND", "ERROR 404:\nZUKUNFT WEG", M8_GLITCH, 0, 0, -2},
     {"SYSTEM\nOVERLOAD.\nASK LATER", "SYSTEM\nUEBERLASTET", M8_GLITCH, 0, 0, -6},
     {"DIVIDE BY\nZERO.\nREBOOTING", "TEILE DURCH\nNULL. REBOOT", M8_GLITCH, 0, 0, -8},
-    {"BLUE SCREEN\nOF DESTINY", "BLUESCREEN\nDES ORKELS", M8_GLITCH, 0, 0, -8},
-    {"NULL\nPOINTER.\nSORRY.",  "NULL\nPOINTER.\nSORRY.", M8_GLITCH, 0, 0,  4},
+    {"BLUE SCREEN\nOF DESTINY", "BLUESCREEN\nDES ORAKELS", M8_GLITCH, 0, 0, -8},
+    {"NULL\nPOINTER.\nSORRY.",  "NULL-\nZEIGER.\nSORRY.", M8_GLITCH, 0, 0,  4},
     {"SEGFAULT.\nASK\nAGAIN",   "SEGFAULT.\nFRAG NEU",   M8_GLITCH, 0, 0,  6},
     /* SECRET Easter Eggs (Oracle) */
     {"WHOA!\nEASY THERE",       "WHOA!\nGANZ RUHIG!",    M8_SECRET, 0, M8_EGG_HARD, -10},
@@ -209,7 +209,7 @@ static const M8Answer k_m8_answers[] = {
     {"ORACLE\nMODE",            "ORAKEL\nMODUS",         M8_CARD, 0, M8_MODE_ORACLE,  6},
     {"CLASSIC\nMODE",           "KLASSIK\nMODUS",        M8_CARD, 1, M8_MODE_CLASSIC, 6},
     {"ROAST\nMODE",             "ROAST\nMODUS",          M8_CARD, 2, M8_MODE_ROAST,   6},
-    {"SKILL\nISSUE",            "SKILL\nISSUE",          M8_SKILL, 0, 0, 6},
+    {"SKILL\nISSUE",            "UEBUNG\nFEHLT!",        M8_SKILL, 0, 0, 6},
     {"YOU GOT\nRICKROLLED",     "DU WURDEST\nGERICKROLLT", M8_RICKROLLED, 2, 0, -8},
 };
 

@@ -1,5 +1,6 @@
 #include "magic8_app.h"
 
+#include "app_lang.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
@@ -80,7 +81,6 @@ static int s_active = 0;
 static M8State s_st = M8_ST_BOOT;
 static M8Src s_src = M8_SRC_TAP;
 static M8Mode s_mode = M8_MODE_ORACLE;
-static M8Lang s_lang = M8_LANG_DE;
 
 static uint32_t s_t0 = 0;
 static uint32_t s_last_tick = 0;
@@ -218,34 +218,32 @@ static void set_obj_alpha(lv_obj_t *o, float af) {
     }
 }
 
-static const char *mode_btn_text(M8Mode m, M8Lang l) {
+static const char *mode_btn_text(M8Mode m) {
     if (m == M8_MODE_CLASSIC) {
-        return (l == M8_LANG_DE) ? "KLASSIK" : "CLASSIC";
+        return app_tr("KLASSIK", "CLASSIC");
     }
     if (m == M8_MODE_ROAST) {
         return "ROAST";
     }
-    return (l == M8_LANG_DE) ? "ORAKEL" : "ORACLE";
+    return app_tr("ORAKEL", "ORACLE");
 }
 
-static const char *answer_text(const M8Answer *a, M8Lang l) {
-    return (l == M8_LANG_DE) ? a->de : a->en;
+static const char *answer_text(const M8Answer *a) {
+    return app_lang_is_en() ? a->en : a->de;
 }
 
 static void update_controls(void) {
-    app_set_btn_text(s_mode_btn, mode_btn_text(s_mode, s_lang));
+    app_set_btn_text(s_mode_btn, mode_btn_text(s_mode));
     app_style_btn(s_mode_btn, (s_mode == M8_MODE_ROAST) ? 2 : (s_mode == M8_MODE_ORACLE ? 1 : 0));
 
-    app_set_btn_text(s_lang_btn, (s_lang == M8_LANG_DE) ? "DE" : "EN");
+    app_set_btn_text(s_lang_btn, app_tr("DE", "EN"));
     app_style_btn(s_lang_btn, 0);
 
     if (s_hint_lab) {
         if (s_imu_ok) {
-            lv_label_set_text(s_hint_lab,
-                              (s_lang == M8_LANG_DE) ? "Schuetteln oder Tippen" : "Shake or Tap");
+            lv_label_set_text(s_hint_lab, app_tr("Schuetteln oder Tippen", "Shake or Tap"));
         } else {
-            lv_label_set_text(s_hint_lab,
-                              (s_lang == M8_LANG_DE) ? "Tippen zum Fragen" : "Tap to Ask");
+            lv_label_set_text(s_hint_lab, app_tr("Tippen zum Fragen", "Tap to Ask"));
         }
     }
 }
@@ -364,7 +362,7 @@ static int pick_answer(uint32_t now) {
 
 static void apply_answer_texts(void) {
     const M8Answer *a = &k_m8_answers[s_answer];
-    const char *txt = answer_text(a, s_lang);
+    const char *txt = answer_text(a);
     lv_label_set_text(s_ans_lab, txt);
     /* Lange 3-Zeiler bekommen Montserrat 16, kompakte Antworten Montserrat 20 */
     int lines = 1;
@@ -392,11 +390,11 @@ static void apply_answer_texts(void) {
     uint32_t pill_rgb = 0xFFFFFF;
     switch (s_rarity) {
     case M8_RARE:
-        pill = (s_lang == M8_LANG_DE) ? "SELTEN" : "RARE";
+        pill = app_tr("SELTEN", "RARE");
         pill_rgb = 0xC9A2FF;
         break;
     case M8_LEGENDARY:
-        pill = (s_lang == M8_LANG_DE) ? "LEGENDAER" : "LEGENDARY";
+        pill = app_tr("LEGENDAER", "LEGENDARY");
         pill_rgb = 0xFFD86B;
         break;
     case M8_GLITCH:
@@ -404,16 +402,16 @@ static void apply_answer_texts(void) {
         pill_rgb = 0x4DF3FF;
         break;
     case M8_SECRET:
-        pill = (s_lang == M8_LANG_DE) ? "GEHEIM" : "SECRET";
+        pill = app_tr("GEHEIM", "SECRET");
         pill_rgb = 0x6DFFB0;
         break;
     case M8_ROAST:
     case M8_RICKROLLED:
-        pill = (s_lang == M8_LANG_DE) ? "GEROESTET" : "ROASTED";
+        pill = app_tr("GEROESTET", "ROASTED");
         pill_rgb = 0xFF9A6B;
         break;
     case M8_CARD:
-        if (s_lang == M8_LANG_DE) {
+        if (!app_lang_is_en()) {
             pill = (a->tag == M8_MODE_CLASSIC) ? "MODUS 2/3" :
                    (a->tag == M8_MODE_ROAST)   ? "MODUS 3/3" : "MODUS 1/3";
         } else {
@@ -423,7 +421,7 @@ static void apply_answer_texts(void) {
         pill_rgb = 0xFFFFFF;
         break;
     case M8_SKILL:
-        pill = (s_lang == M8_LANG_DE) ? "DIAGNOSE" : "DIAGNOSIS";
+        pill = app_tr("DIAGNOSE", "DIAGNOSIS");
         pill_rgb = 0x8CFF6E;
         break;
     default:
@@ -729,7 +727,8 @@ static void toggle_lang(void) {
     if (!s_active) {
         return;
     }
-    s_lang = (s_lang == M8_LANG_DE) ? M8_LANG_EN : M8_LANG_DE;
+    (void)app_lang_toggle();
+    app_host_refresh_lang();
     update_controls();
     if (s_st == M8_ST_SHOW || s_st == M8_ST_RISE) {
         apply_answer_texts();
@@ -1201,8 +1200,10 @@ static void magic8_app_side_key(int dir) {
 
 const AppDesc k_magic8_app = {
     .id = "magic8",
-    .title = "Magic 8-Ball",
-    .subtitle = "Schuetteln & Fragen",
+    .title_de = "Magic 8-Ball",
+    .title_en = "Magic 8-Ball",
+    .subtitle_de = "Schuetteln & Fragen",
+    .subtitle_en = "Shake & Ask",
     .accent = 0,
     .init = magic8_app_init,
     .enter = magic8_app_enter,

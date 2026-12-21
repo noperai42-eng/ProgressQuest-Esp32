@@ -1,5 +1,6 @@
 #include "dungeon_app.h"
 
+#include "app_lang.h"
 #include "art.h"
 #include "dungeon.h"
 
@@ -343,12 +344,17 @@ static void render_ui(void) {
                  dungeon_race_name(s_g.pick_race), dungeon_cls_name(s_g.pick_cls), hp, ac, atk);
         lv_label_set_text(s_sub_lab, buf);
         for (int i = 0; i < 4; i++) {
+            app_set_btn_text(s_race_btn[i], dungeon_race_name(i));
+            app_set_btn_text(s_cls_btn[i], dungeon_cls_name(i));
             app_style_btn(s_race_btn[i], i == s_g.pick_race ? 1 : 0);
             app_style_btn(s_cls_btn[i], i == s_g.pick_cls ? 1 : 0);
         }
+        app_set_btn_text(s_start_btn, "START");
         app_style_btn(s_start_btn, 1);
     } else {
-        snprintf(buf, sizeof(buf), "Ebene %d  Raum %d/5  Lv %d", s_g.depth, s_g.room, s_g.level);
+        snprintf(buf, sizeof(buf),
+                 app_tr("Ebene %d  Raum %d/5  Lv %d", "Floor %d  Room %d/5  Lv %d"),
+                 s_g.depth, s_g.room, s_g.level);
         lv_label_set_text(s_title_lab, buf);
         snprintf(buf, sizeof(buf), "HP %d/%d  AC %d  G %d",
                  s_g.hp, s_g.hp_max, dungeon_player_ac(&s_g), s_g.gold);
@@ -379,21 +385,22 @@ static void render_ui(void) {
         }
     } else if (scr == DUNGEON_SCR_COMBAT) {
         snprintf(buf, sizeof(buf), "%s %d/%d\n%s",
-                 s_g.enemy_name, s_g.enemy_hp, s_g.enemy_hp_max, dungeon_intent_label(&s_g));
+                 dungeon_enemy_name(&s_g), s_g.enemy_hp, s_g.enemy_hp_max,
+                 dungeon_intent_label(&s_g));
         lv_label_set_text(s_enemy_lab, buf);
         int epct = (s_g.enemy_hp_max > 0) ? (s_g.enemy_hp * 100) / s_g.enemy_hp_max : 0;
         lv_bar_set_value(s_enemy_bar, epct, LV_ANIM_OFF);
 
         lv_label_set_text(s_dice_lab, s_g.banner);
 
-        app_set_btn_text(s_act_btn[0], "Angriff");
+        app_set_btn_text(s_act_btn[0], app_tr("Angriff", "Attack"));
         app_style_btn(s_act_btn[0], 1);
 
-        app_set_btn_text(s_act_btn[1], "Blocken");
+        app_set_btn_text(s_act_btn[1], app_tr("Blocken", "Block"));
         app_style_btn(s_act_btn[1], 0);
 
         if (s_g.spec_cd > 0) {
-            snprintf(buf, sizeof(buf), "Spezial (%d)", s_g.spec_cd);
+            snprintf(buf, sizeof(buf), app_tr("Spezial (%d)", "Special (%d)"), s_g.spec_cd);
             app_style_btn(s_act_btn[2], 3);
         } else {
             snprintf(buf, sizeof(buf), "%s", dungeon_spec_name(dungeon_cls_index(s_g.cls)));
@@ -401,13 +408,15 @@ static void render_ui(void) {
         }
         app_set_btn_text(s_act_btn[2], buf);
 
-        snprintf(buf, sizeof(buf), "Trank (%d)", s_g.potions);
+        snprintf(buf, sizeof(buf), app_tr("Trank (%d)", "Potion (%d)"), s_g.potions);
         app_set_btn_text(s_act_btn[3], buf);
         app_style_btn(s_act_btn[3], s_g.potions > 0 ? 0 : 3);
     } else if (scr == DUNGEON_SCR_EVENT || scr == DUNGEON_SCR_DEAD) {
         lv_label_set_text(s_event_title, s_g.event_title);
         lv_label_set_text(s_event_body, s_g.event_body);
-        app_set_btn_text(s_continue_btn, (scr == DUNGEON_SCR_DEAD) ? "NEUER RUN" : "WEITER");
+        app_set_btn_text(s_continue_btn,
+                         (scr == DUNGEON_SCR_DEAD) ? app_tr("NEUER RUN", "NEW RUN")
+                                                   : app_tr("WEITER", "CONTINUE"));
         app_style_btn(s_continue_btn, (scr == DUNGEON_SCR_DEAD) ? 2 : 1);
     }
 
@@ -621,8 +630,10 @@ static void dungeon_app_tick(void) {
 
 const AppDesc k_dungeon_app = {
     .id = "dungeon",
-    .title = "Dungeon D20",
-    .subtitle = "W20 Dungeon-Crawler",
+    .title_de = "Dungeon D20",
+    .title_en = "Dungeon D20",
+    .subtitle_de = "W20 Dungeon-Crawler",
+    .subtitle_en = "d20 Dungeon Crawler",
     .accent = 0,
     .init = dungeon_app_init,
     .enter = dungeon_app_enter,

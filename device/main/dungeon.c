@@ -1,12 +1,14 @@
 #include "dungeon.h"
 
+#include "app_lang.h"
 #include "esp_random.h"
 
 #include <stdio.h>
 #include <string.h>
 
 typedef struct {
-    const char *name;
+    const char *name_de;
+    const char *name_en;
     uint8_t mob_family; /* Index 0..13 fuer tami_art_mob() */
     int base_hp;
     int base_ac;
@@ -16,43 +18,44 @@ typedef struct {
 
 /* 14 Monster-Familien passend zu main/embed/mob_*.img */
 static const MonsterDef k_mobs[] = {
-    {"Gnoll",        0,  16, 11, 5, 0},
-    {"Keiler",       1,  18, 10, 6, 0},
-    {"Nachtmotte",   3,  14, 12, 5, 0},
-    {"Speerwache",   4,  20, 12, 6, 0},
-    {"Schattenrabe", 5,  15, 13, 5, 0},
-    {"Sumpfaal",     6,  19, 11, 6, 0},
-    {"Ascheratte",   7,  14, 11, 4, 0},
-    {"Wolf",         8,  17, 12, 6, 0},
-    {"Riesenspinne", 9,  21, 12, 7, 0},
-    {"Bandit",       11, 20, 12, 7, 0},
+    {"Gnoll",        "Gnoll",        0,  16, 11, 5, 0},
+    {"Keiler",       "Wild Boar",    1,  18, 10, 6, 0},
+    {"Nachtmotte",   "Night Moth",   3,  14, 12, 5, 0},
+    {"Speerwache",   "Pike Guard",   4,  20, 12, 6, 0},
+    {"Schattenrabe", "Shadow Crow",  5,  15, 13, 5, 0},
+    {"Sumpfaal",     "Mire Eel",     6,  19, 11, 6, 0},
+    {"Ascheratte",   "Ash Rat",      7,  14, 11, 4, 0},
+    {"Wolf",         "Dire Wolf",    8,  17, 12, 6, 0},
+    {"Riesenspinne", "Giant Spider", 9,  21, 12, 7, 0},
+    {"Bandit",       "Brigand",      11, 20, 12, 7, 0},
 };
 
 static const MonsterDef k_bosses[] = {
-    {"Oger-Koenig",  10, 42, 13, 10, 1},
-    {"Gruft-Wight",  2,  46, 14, 11, 1},
-    {"Sumpf-Hexe",   13, 44, 13, 12, 1},
-    {"Uralter Wyrm", 12, 54, 15, 13, 1},
+    {"Oger-Koenig",  "Ogre King",    10, 42, 13, 10, 1},
+    {"Gruft-Wight",  "Crypt Wight",  2,  46, 14, 11, 1},
+    {"Sumpf-Hexe",   "Bog Hag",      13, 44, 13, 12, 1},
+    {"Uralter Wyrm", "Ancient Wyrm", 12, 54, 15, 13, 1},
 };
 
-static const char *const k_race_names[4] = {
-    "Mensch", "Ork", "Elf", "Untoter"
-};
+static const char *const k_race_de[4] = {"Mensch", "Ork", "Elf", "Untoter"};
+static const char *const k_race_en[4] = {"Human", "Orc", "Elf", "Undead"};
 
 static const TamiPeople k_race_vals[4] = {
     TAMI_PEOPLE_HUMAN, TAMI_PEOPLE_ORC, TAMI_PEOPLE_ELF, TAMI_PEOPLE_UNDEAD
 };
 
-static const char *const k_cls_names[4] = {
-    "Krieger", "Jaeger", "Magier", "Schurke"
-};
+static const char *const k_cls_de[4] = {"Krieger", "Jaeger", "Magier", "Schurke"};
+static const char *const k_cls_en[4] = {"Warrior", "Ranger", "Mage", "Rogue"};
 
 static const TamiCalling k_cls_vals[4] = {
     TAMI_CALL_WARRIOR, TAMI_CALL_RANGER, TAMI_CALL_MAGE, TAMI_CALL_ROGUE
 };
 
-static const char *const k_spec_names[4] = {
+static const char *const k_spec_de[4] = {
     "Schildstoss", "Meisterschuss", "Feuerball", "Doppelschlag"
+};
+static const char *const k_spec_en[4] = {
+    "Shield Bash", "Aimed Shot", "Fireball", "Double Hit"
 };
 
 static int rng_range(int lo, int hi) {
@@ -96,7 +99,7 @@ static void apply_starting_loadout(DungeonState *g, int race_idx, int cls_idx) {
         g->dmg_max = 9;
         g->potions = 2;
         g->weapon_tier = 1;
-        g->shield_tier = 1; /* Startet mit Rundschild */
+        g->shield_tier = 1;
         break;
     case TAMI_CALL_RANGER:
         g->hp_max = 26;
@@ -114,7 +117,7 @@ static void apply_starting_loadout(DungeonState *g, int race_idx, int cls_idx) {
         g->dmg_min = 6;
         g->dmg_max = 10;
         g->potions = 3;
-        g->weapon_tier = 0; /* Zauberstab */
+        g->weapon_tier = 0;
         break;
     default: /* TAMI_CALL_ROGUE */
         g->hp_max = 25;
@@ -210,21 +213,21 @@ const char *dungeon_race_name(int idx) {
     if (idx < 0 || idx >= 4) {
         idx = 0;
     }
-    return k_race_names[idx];
+    return app_tr(k_race_de[idx], k_race_en[idx]);
 }
 
 const char *dungeon_cls_name(int idx) {
     if (idx < 0 || idx >= 4) {
         idx = 0;
     }
-    return k_cls_names[idx];
+    return app_tr(k_cls_de[idx], k_cls_en[idx]);
 }
 
 const char *dungeon_spec_name(int idx) {
     if (idx < 0 || idx >= 4) {
         idx = 0;
     }
-    return k_spec_names[idx];
+    return app_tr(k_spec_de[idx], k_spec_en[idx]);
 }
 
 TamiPeople dungeon_race_value(int idx) {
@@ -244,28 +247,39 @@ TamiCalling dungeon_cls_value(int idx) {
 const char *dungeon_room_label(DungeonRoomType rt) {
     switch (rt) {
     case DUNGEON_ROOM_BOSS:
-        return "BOSS-KAMPF!";
+        return app_tr("BOSS-KAMPF!", "BOSS FIGHT!");
     case DUNGEON_ROOM_FIGHT:
-        return "Kampf";
+        return app_tr("Kampf", "Battle");
     case DUNGEON_ROOM_TREASURE:
-        return "Schatztruhe";
+        return app_tr("Schatztruhe", "Treasure");
     case DUNGEON_ROOM_CAMP:
     default:
-        return "Lagerfeuer";
+        return app_tr("Lagerfeuer", "Campfire");
     }
 }
 
 const char *dungeon_intent_label(const DungeonState *g) {
     if (g->enemy_stunned) {
-        return "Betaeubt!";
+        return app_tr("Betaeubt!", "Stunned!");
     }
     if (g->intent == DUNGEON_INTENT_HEAVY) {
-        return "Schwerer Hieb!";
+        return app_tr("Schwerer Hieb!", "Heavy Blow!");
     }
     if (g->intent == DUNGEON_INTENT_GUARD) {
-        return "Heilt sich";
+        return app_tr("Heilt sich", "Healing");
     }
-    return "Greift an";
+    return app_tr("Greift an", "Attacking");
+}
+
+const char *dungeon_enemy_name(const DungeonState *g) {
+    if (g->enemy_boss) {
+        int n = (int)(sizeof(k_bosses) / sizeof(k_bosses[0]));
+        int idx = (g->enemy_idx >= 0 && g->enemy_idx < n) ? g->enemy_idx : 0;
+        return app_tr(k_bosses[idx].name_de, k_bosses[idx].name_en);
+    }
+    int n = (int)(sizeof(k_mobs) / sizeof(k_mobs[0]));
+    int idx = (g->enemy_idx >= 0 && g->enemy_idx < n) ? g->enemy_idx : 0;
+    return app_tr(k_mobs[idx].name_de, k_mobs[idx].name_en);
 }
 
 static void generate_paths(DungeonState *g) {
@@ -275,7 +289,6 @@ static void generate_paths(DungeonState *g) {
         return;
     }
 
-    /* Immer mindestens ein Kampf + eine zufaellige Alternative */
     g->choices[0] = DUNGEON_ROOM_FIGHT;
     int r = rng_range(1, 100);
     if (r <= 45) {
@@ -309,17 +322,20 @@ static void roll_enemy_intent(DungeonState *g) {
 
 static void start_combat(DungeonState *g, int is_boss) {
     const MonsterDef *m;
+    int idx;
     if (is_boss) {
-        int idx = (g->depth - 1) % (int)(sizeof(k_bosses) / sizeof(k_bosses[0]));
+        idx = (g->depth - 1) % (int)(sizeof(k_bosses) / sizeof(k_bosses[0]));
         m = &k_bosses[idx];
     } else {
-        int idx = rng_range(0, (int)(sizeof(k_mobs) / sizeof(k_mobs[0])) - 1);
+        idx = rng_range(0, (int)(sizeof(k_mobs) / sizeof(k_mobs[0])) - 1);
         m = &k_mobs[idx];
     }
 
-    snprintf(g->enemy_name, sizeof(g->enemy_name), "%s", m->name);
-    g->enemy_fam = m->mob_family;
+    g->enemy_idx = idx;
     g->enemy_boss = is_boss;
+    const char *ename = dungeon_enemy_name(g);
+    snprintf(g->enemy_name, sizeof(g->enemy_name), "%s", ename);
+    g->enemy_fam = m->mob_family;
 
     int scale = g->depth - 1;
     g->enemy_hp_max = m->base_hp + scale * (is_boss ? 14 : 6) + (g->room - 1) * 2;
@@ -331,7 +347,9 @@ static void start_combat(DungeonState *g, int is_boss) {
     g->spec_cd = 0;
     roll_enemy_intent(g);
 
-    snprintf(g->banner, sizeof(g->banner), "%s erscheint! (AC %d)", g->enemy_name, g->enemy_ac);
+    snprintf(g->banner, sizeof(g->banner),
+             app_tr("%s erscheint! (AC %d)", "%s appears! (AC %d)"),
+             ename, g->enemy_ac);
     g->screen = DUNGEON_SCR_COMBAT;
 }
 
@@ -343,33 +361,43 @@ static void grant_loot_text(DungeonState *g, char *out, size_t n, int guaranteed
             int c = (cat + tries) % 4;
             if (c == 0 && g->weapon_tier < 3) {
                 g->weapon_tier++;
-                const char *wn = (g->weapon_tier == 1) ? "Streitbeil" :
-                                 (g->weapon_tier == 2) ? "Stahlspeer" : "Runenklinge";
-                snprintf(out, n, "Neue Waffe: %s!", wn);
+                const char *wn =
+                    (g->weapon_tier == 1) ? app_tr("Streitbeil", "Battleaxe") :
+                    (g->weapon_tier == 2) ? app_tr("Stahlspeer", "Steel Spear") :
+                                            app_tr("Runenklinge", "Runeblade");
+                snprintf(out, n, app_tr("Neue Waffe: %s!", "New Weapon: %s!"), wn);
                 return;
             }
             if (c == 1 && g->armor_tier < 3) {
                 g->armor_tier++;
-                const char *an = (g->armor_tier == 1) ? "Lederruestung" :
-                                 (g->armor_tier == 2) ? "Kettenhemd" : "Plattenpanzer";
-                snprintf(out, n, "Neue Ruestung: %s!", an);
+                const char *an =
+                    (g->armor_tier == 1) ? app_tr("Lederruestung", "Leather Armor") :
+                    (g->armor_tier == 2) ? app_tr("Kettenhemd", "Chainmail") :
+                                           app_tr("Plattenpanzer", "Plate Armor");
+                snprintf(out, n, app_tr("Neue Ruestung: %s!", "New Armor: %s!"), an);
                 return;
             }
             if (c == 2 && g->helm_tier < 3) {
                 g->helm_tier++;
                 g->hp_max += 4;
                 g->hp += 4;
-                const char *hn = (g->helm_tier == 1) ? "Lederkappe" :
-                                 (g->helm_tier == 2) ? "Kettenhaube" : "Eisenhelm";
-                snprintf(out, n, "Neuer Helm: %s (+4 HP)!", hn);
+                const char *hn =
+                    (g->helm_tier == 1) ? app_tr("Lederkappe", "Leather Cap") :
+                    (g->helm_tier == 2) ? app_tr("Kettenhaube", "Chain Coif") :
+                                          app_tr("Eisenhelm", "Iron Helm");
+                snprintf(out, n, app_tr("Neuer Helm: %s (+4 HP)!", "New Helm: %s (+4 HP)!"), hn);
                 return;
             }
             if (c == 3 && g->shield_tier < 2) {
                 g->shield_tier++;
                 if (g->shield_tier == 1) {
-                    snprintf(out, n, "Gefunden: Rundschild (+1 AC)!");
+                    snprintf(out, n, "%s",
+                             app_tr("Gefunden: Rundschild (+1 AC)!",
+                                    "Found: Round Shield (+1 AC)!"));
                 } else {
-                    snprintf(out, n, "Gefunden: Turmschild (+2 AC)!");
+                    snprintf(out, n, "%s",
+                             app_tr("Gefunden: Turmschild (+2 AC)!",
+                                    "Found: Tower Shield (+2 AC)!"));
                 }
                 return;
             }
@@ -378,11 +406,12 @@ static void grant_loot_text(DungeonState *g, char *out, size_t n, int guaranteed
 
     if (rng_range(0, 1) == 0) {
         g->potions++;
-        snprintf(out, n, "Gefunden: 1x Heiltrank!");
+        snprintf(out, n, "%s",
+                 app_tr("Gefunden: 1x Heiltrank!", "Found: 1x Health Potion!"));
     } else {
         int gold = rng_range(10, 22) + g->depth * 5;
         g->gold += gold;
-        snprintf(out, n, "Beute: +%d Gold!", gold);
+        snprintf(out, n, app_tr("Beute: +%d Gold!", "Loot: +%d Gold!"), gold);
     }
 }
 
@@ -394,7 +423,9 @@ static void advance_room(DungeonState *g) {
         g->room++;
     }
     generate_paths(g);
-    snprintf(g->banner, sizeof(g->banner), "Ebene %d - Raum %d/5", g->depth, g->room);
+    snprintf(g->banner, sizeof(g->banner),
+             app_tr("Ebene %d - Raum %d/5", "Floor %d - Room %d/5"),
+             g->depth, g->room);
     g->screen = DUNGEON_SCR_PATH;
 }
 
@@ -433,11 +464,14 @@ static void on_enemy_defeated(DungeonState *g, DungeonFeedback *fb) {
         snprintf(extra, sizeof(extra), "\nLEVEL UP! Lv %d (+5 HP, +1 ATK)", g->level);
     }
 
+    const char *ename = dungeon_enemy_name(g);
     snprintf(g->event_title, sizeof(g->event_title), "%s",
-             g->enemy_boss ? "BOSS BESIEGT!" : "SIEG!");
+             g->enemy_boss ? app_tr("BOSS BESIEGT!", "BOSS SLAIN!")
+                           : app_tr("SIEG!", "VICTORY!"));
     snprintf(g->event_body, sizeof(g->event_body),
-             "%s bezwungen!\n+%d XP   +%d Gold\n%s%s",
-             g->enemy_name, xp_gain, gold_gain, loot, extra);
+             app_tr("%s bezwungen!\n+%d XP   +%d Gold\n%s%s",
+                    "%s defeated!\n+%d XP   +%d Gold\n%s%s"),
+             ename, xp_gain, gold_gain, loot, extra);
     g->event_is_camp = 0;
     set_fx(fb, DUNGEON_FX_COINS, 0);
     g->screen = DUNGEON_SCR_EVENT;
@@ -449,17 +483,20 @@ static void enemy_turn(DungeonState *g, const char *player_msg, DungeonFeedback 
         return;
     }
 
+    const char *ename = dungeon_enemy_name(g);
     char emsg[80] = "";
     if (g->enemy_stunned) {
         g->enemy_stunned = 0;
-        snprintf(emsg, sizeof(emsg), "%s ist betaeubt!", g->enemy_name);
+        snprintf(emsg, sizeof(emsg), app_tr("%s ist betaeubt!", "%s is stunned!"), ename);
     } else if (g->intent == DUNGEON_INTENT_GUARD) {
         int heal = 3 + g->depth;
         g->enemy_hp += heal;
         if (g->enemy_hp > g->enemy_hp_max) {
             g->enemy_hp = g->enemy_hp_max;
         }
-        snprintf(emsg, sizeof(emsg), "%s regeneriert +%d HP", g->enemy_name, heal);
+        snprintf(emsg, sizeof(emsg),
+                 app_tr("%s regeneriert +%d HP", "%s heals +%d HP"),
+                 ename, heal);
     } else {
         int d20 = roll_d20();
         int e_atk = 3 + g->depth;
@@ -469,7 +506,8 @@ static void enemy_turn(DungeonState *g, const char *player_msg, DungeonFeedback 
         }
 
         if (d20 == 1 || (d20 < 20 && (d20 + e_atk) < target_ac)) {
-            snprintf(emsg, sizeof(emsg), "Gegner W20:%d -> Abgewehrt!", d20);
+            snprintf(emsg, sizeof(emsg),
+                     app_tr("Gegner W20:%d -> Abgewehrt!", "Foe d20:%d -> Blocked!"), d20);
             set_fx(fb, DUNGEON_FX_DUST, 1);
         } else {
             int dmg = g->enemy_dmg + rng_range(-1, 2);
@@ -486,7 +524,8 @@ static void enemy_turn(DungeonState *g, const char *player_msg, DungeonFeedback 
                 dmg = 1;
             }
             g->hp -= dmg;
-            snprintf(emsg, sizeof(emsg), "Gegner W20:%d -> -%d HP!", d20, dmg);
+            snprintf(emsg, sizeof(emsg),
+                     app_tr("Gegner W20:%d -> -%d HP!", "Foe d20:%d -> -%d HP!"), d20, dmg);
             set_fx(fb, DUNGEON_FX_SLASH, 1);
         }
     }
@@ -499,10 +538,12 @@ static void enemy_turn(DungeonState *g, const char *player_msg, DungeonFeedback 
 
     if (g->hp <= 0) {
         g->hp = 0;
-        snprintf(g->event_title, sizeof(g->event_title), "GEFALLEN...");
+        snprintf(g->event_title, sizeof(g->event_title), "%s",
+                 app_tr("GEFALLEN...", "FALLEN..."));
         snprintf(g->event_body, sizeof(g->event_body),
-                 "Besiegt von: %s\nEbene %d  Raum %d\nLevel %d  Kills %d  Gold %d",
-                 g->enemy_name, g->depth, g->room, g->level, g->kills, g->gold);
+                 app_tr("Besiegt von: %s\nEbene %d  Raum %d\nLevel %d  Kills %d  Gold %d",
+                        "Slain by: %s\nFloor %d  Room %d\nLevel %d  Kills %d  Gold %d"),
+                 ename, g->depth, g->room, g->level, g->kills, g->gold);
         g->screen = DUNGEON_SCR_DEAD;
         return;
     }
@@ -545,7 +586,8 @@ void dungeon_start_run(DungeonState *g) {
     apply_starting_loadout(g, pr, pc);
     g->hp = g->hp_max;
 
-    snprintf(g->banner, sizeof(g->banner), "Waehle deinen Weg in Ebene 1!");
+    snprintf(g->banner, sizeof(g->banner), "%s",
+             app_tr("Waehle deinen Weg in Ebene 1!", "Choose your path on Floor 1!"));
     generate_paths(g);
     g->screen = DUNGEON_SCR_PATH;
 }
@@ -567,9 +609,11 @@ void dungeon_choose_path(DungeonState *g, int idx, DungeonFeedback *fb) {
         if (g->hp > g->hp_max) {
             g->hp = g->hp_max;
         }
-        snprintf(g->event_title, sizeof(g->event_title), "LAGERFEUER");
+        snprintf(g->event_title, sizeof(g->event_title), "%s",
+                 app_tr("LAGERFEUER", "CAMPFIRE"));
         snprintf(g->event_body, sizeof(g->event_body),
-                 "Kurze Rast am Feuer.\nDu erholst dich um +%d HP!\n(HP: %d/%d)",
+                 app_tr("Kurze Rast am Feuer.\nDu erholst dich um +%d HP!\n(HP: %d/%d)",
+                        "Short rest by the fire.\nYou recover +%d HP!\n(HP: %d/%d)"),
                  heal, g->hp, g->hp_max);
         g->event_is_camp = 1;
         g->screen = DUNGEON_SCR_EVENT;
@@ -580,19 +624,23 @@ void dungeon_choose_path(DungeonState *g, int idx, DungeonFeedback *fb) {
             int dmg = 3 + g->depth;
             g->hp -= dmg;
             if (g->hp < 1) {
-                g->hp = 1; /* Falle toetet nicht direkt */
+                g->hp = 1;
             }
             g->gold += 10;
-            snprintf(g->event_title, sizeof(g->event_title), "FALLE! (W20: %d)", d20);
+            snprintf(g->event_title, sizeof(g->event_title),
+                     app_tr("FALLE! (W20: %d)", "TRAP! (d20: %d)"), d20);
             snprintf(g->event_body, sizeof(g->event_body),
-                     "Giftpfeil aus der Truhe!\nDu verlierst -%d HP,\nfindest aber 10 Gold.",
+                     app_tr("Giftpfeil aus der Truhe!\nDu verlierst -%d HP,\nfindest aber 10 Gold.",
+                            "Poison dart from the chest!\nYou lose -%d HP,\nbut find 10 Gold."),
                      dmg);
             set_fx(fb, DUNGEON_FX_DUST, 1);
         } else {
             char loot[64];
             grant_loot_text(g, loot, sizeof(loot), d20 >= 15);
-            snprintf(g->event_title, sizeof(g->event_title), "SCHATZ! (W20: %d)", d20);
-            snprintf(g->event_body, sizeof(g->event_body), "Truhe geknackt!\n%s", loot);
+            snprintf(g->event_title, sizeof(g->event_title),
+                     app_tr("SCHATZ! (W20: %d)", "TREASURE! (d20: %d)"), d20);
+            snprintf(g->event_body, sizeof(g->event_body),
+                     app_tr("Truhe geknackt!\n%s", "Chest unlocked!\n%s"), loot);
             set_fx(fb, DUNGEON_FX_COINS, 0);
         }
         g->screen = DUNGEON_SCR_EVENT;
@@ -605,7 +653,9 @@ void dungeon_combat_attack(DungeonState *g, int use_special, DungeonFeedback *fb
         return;
     }
     if (use_special && g->spec_cd > 0) {
-        snprintf(g->banner, sizeof(g->banner), "Spezial noch %d Runden Cooldown!", g->spec_cd);
+        snprintf(g->banner, sizeof(g->banner),
+                 app_tr("Spezial noch %d Runden Cooldown!", "Special on %d turn cooldown!"),
+                 g->spec_cd);
         return;
     }
 
@@ -615,12 +665,12 @@ void dungeon_combat_attack(DungeonState *g, int use_special, DungeonFeedback *fb
     }
 
     if (use_special && g->cls == TAMI_CALL_MAGE) {
-        /* Magier: Feuerball trifft immer */
         int dmg = rng_range(g->dmg_min, g->dmg_max) + dungeon_player_dmg_bonus(g) + 5 + g->level;
         g->enemy_hp -= dmg;
         g->spec_cd = 3;
         set_fx(fb, DUNGEON_FX_SPARK, 0);
-        snprintf(pmsg, sizeof(pmsg), "Feuerball! %d Feuerschaden!", dmg);
+        snprintf(pmsg, sizeof(pmsg),
+                 app_tr("Feuerball! %d Feuerschaden!", "Fireball! %d fire damage!"), dmg);
         enemy_turn(g, pmsg, fb);
         return;
     }
@@ -636,7 +686,7 @@ void dungeon_combat_attack(DungeonState *g, int use_special, DungeonFeedback *fb
         if (use_special && g->cls == TAMI_CALL_RANGER) {
             int d20_b = roll_d20();
             if (d20_b > d20) {
-                d20 = d20_b; /* Vorteil (2x W20) */
+                d20 = d20_b;
             }
         }
         last_d20 = d20;
@@ -667,19 +717,27 @@ void dungeon_combat_attack(DungeonState *g, int use_special, DungeonFeedback *fb
         g->enemy_hp -= total_dmg;
         set_fx(fb, any_crit ? DUNGEON_FX_SPARK : DUNGEON_FX_SLASH, 0);
         if (any_crit) {
-            snprintf(pmsg, sizeof(pmsg), "W20:%d KRIT! %d Schaden!", last_d20, total_dmg);
+            snprintf(pmsg, sizeof(pmsg),
+                     app_tr("W20:%d KRIT! %d Schaden!", "d20:%d CRIT! %d DMG!"),
+                     last_d20, total_dmg);
         } else if (use_special && g->cls == TAMI_CALL_WARRIOR) {
-            snprintf(pmsg, sizeof(pmsg), "W20:%d Schildstoss! %d DMG + Stun", last_d20, total_dmg);
+            snprintf(pmsg, sizeof(pmsg),
+                     app_tr("W20:%d Schildstoss! %d DMG + Stun", "d20:%d Shield Bash! %d + Stun"),
+                     last_d20, total_dmg);
         } else {
-            snprintf(pmsg, sizeof(pmsg), "W20:%d+%d -> %d Schaden!",
+            snprintf(pmsg, sizeof(pmsg),
+                     app_tr("W20:%d+%d -> %d Schaden!", "d20:%d+%d -> %d DMG!"),
                      last_d20, g->atk_bonus, total_dmg);
         }
     } else {
         set_fx(fb, DUNGEON_FX_DUST, 0);
         if (last_d20 == 1) {
-            snprintf(pmsg, sizeof(pmsg), "NAT 1! Patzer!");
+            snprintf(pmsg, sizeof(pmsg), "%s",
+                     app_tr("NAT 1! Patzer!", "NAT 1! Fumble!"));
         } else {
-            snprintf(pmsg, sizeof(pmsg), "W20:%d+%d -> Daneben!", last_d20, g->atk_bonus);
+            snprintf(pmsg, sizeof(pmsg),
+                     app_tr("W20:%d+%d -> Daneben!", "d20:%d+%d -> Miss!"),
+                     last_d20, g->atk_bonus);
         }
     }
 
@@ -693,9 +751,9 @@ void dungeon_combat_block(DungeonState *g, DungeonFeedback *fb) {
     }
     g->player_blocking = 1;
     if (g->spec_cd > 0) {
-        g->spec_cd--; /* Blocken beschleunigt Cooldown */
+        g->spec_cd--;
     }
-    enemy_turn(g, "Du hebst den Schild (+5 AC)!", fb);
+    enemy_turn(g, app_tr("Du hebst den Schild (+5 AC)!", "Shield raised (+5 AC)!"), fb);
 }
 
 void dungeon_combat_potion(DungeonState *g, DungeonFeedback *fb) {
@@ -704,7 +762,8 @@ void dungeon_combat_potion(DungeonState *g, DungeonFeedback *fb) {
         return;
     }
     if (g->potions <= 0) {
-        snprintf(g->banner, sizeof(g->banner), "Keine Heiltraenke mehr!");
+        snprintf(g->banner, sizeof(g->banner), "%s",
+                 app_tr("Keine Heiltraenke mehr!", "No potions left!"));
         return;
     }
 
@@ -718,8 +777,8 @@ void dungeon_combat_potion(DungeonState *g, DungeonFeedback *fb) {
         g->hp = g->hp_max;
     }
     set_fx(fb, DUNGEON_FX_SPARK, 1);
-    /* Trank ist eine Bonusaktion (wie in D&D 5e): Du bleibst am Zug! */
-    snprintf(g->banner, sizeof(g->banner), "Trank! +%d HP (Bonusaktion!)", heal);
+    snprintf(g->banner, sizeof(g->banner),
+             app_tr("Trank! +%d HP (Bonusaktion!)", "Potion! +%d HP (Bonus action!)"), heal);
 }
 
 void dungeon_continue(DungeonState *g) {

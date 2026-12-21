@@ -75,6 +75,7 @@ typedef struct {
     int choice_count;
 
     /* Aktueller Kampf */
+    int enemy_idx;
     char enemy_name[32];
     uint8_t enemy_fam;
     int enemy_boss;
@@ -118,3 +119,4 @@ TamiPeople dungeon_race_value(int idx);
 TamiCalling dungeon_cls_value(int idx);
 const char *dungeon_room_label(DungeonRoomType rt);
 const char *dungeon_intent_label(const DungeonState *g);
+const char *dungeon_enemy_name(const DungeonState *g);

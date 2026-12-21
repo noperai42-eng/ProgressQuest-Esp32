@@ -9,8 +9,10 @@ typedef struct {
 
 typedef struct {
     const char *id;
-    const char *title;
-    const char *subtitle;
+    const char *title_de;
+    const char *title_en;
+    const char *subtitle_de;
+    const char *subtitle_en;
     int accent; /* 0=Standard, 1=Gold, 2=Rot */
     void (*init)(const AppHostCtx *ctx);
     void (*enter)(void);
@@ -21,6 +23,7 @@ typedef struct {
 
 /* Gemeinsame Host-Helfer (immer LV_EVENT_PRESSED fuer Touch-Buttons) */
 void app_host_return_home(void);
+void app_host_refresh_lang(void);
 void app_set_hidden(lv_obj_t *o, int hide);
 void app_set_img(lv_obj_t *o, const lv_image_dsc_t *src, int show);
 void app_set_btn_text(lv_obj_t *btn, const char *txt);
