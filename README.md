@@ -41,6 +41,7 @@ Die Firmware startet in einen erweiterbaren **App-Launcher (`POCKET D20`)** mit 
 - **Seitentasten**: `PWR` würfelt, kurzes `BOOT` wechselt den Würfeltyp.
 
 ### 3. Magic 8-Ball (`magic8_app.h/.c`, `magic8_art.h/.c`, `magic8_answers.h`, `imu_qmi8658.h/.c`)
+Adaptiert vom Projekt **Magic 8 Ball** (Original: *Razvan Costache*, Referenz-Repo [`Stonerrock/magic-8-ball`](https://github.com/Stonerrock/magic-8-ball)).
 - **Bewegungssteuerung (QMI8658 IMU)**: Schütteln, kräftiges Schütteln (Easter Eggs), Face-Down-Flip (umdrehen & wieder aufrichten) sowie Neigungs-Parallaxe und Feder-Physik für die schwimmende „8“ — zusätzlich per Tippen oder `PWR` auslösbar.
 - **3 Modi**: **Orakel / Oracle** (mit Common, Rare, Legendary inkl. Gold-Funken, Glitch-Effekt und Secret Easter Eggs), **Klassik / Classic** (die 20 klassischen Magic-8-Ball-Antworten) und **Roast** (mit eigenem Roast-Design).
 - **156 zweisprachige Antworten (DE / EN)**: Direkt an die globale NVS-Sprache gekoppelt (inkl. schnellem `DE`/`EN`-Umschalter am unteren Rand).
@@ -92,8 +93,10 @@ idf.py build
 idf.py -p /dev/ttyACM0 flash monitor
 ```
 
-### Hinweis zum historischen Desktop-Simulator (`app/` & `host/`)
-Die ursprüngliche Idle-RPG-Simulation (*Tami*) aus dem Upstream-Projekt liegt weiterhin in `app/` und `host/` (inkl. `Makefile`-Targets `make test`, `make sim`, `make gfx`) sowie dem ursprünglichen Werks-Backup unter `backups/20260920-144530/full-flash.bin`. Auf dem ESP32-S3-Board läuft seit dem Umbau das hier beschriebene **Pocket D20**.
+## Herkunft & übernommene Projekte
+
+- **ProgressQuest-Esp32 / Tami** (*noperai42-eng*, MIT): Liefert die ursprüngliche Hardware-/BSP-Basis, die Fantasy-Sprites (`device/main/embed/*.img`), das Werks-Backup (`backups/20260920-144530/full-flash.bin`) sowie den historischen Idle-RPG-Desktop-Simulator in `app/` und `host/` (inkl. `Makefile`-Targets `make test`, `make sim`, `make gfx`). Auf dem ESP32-S3-Board läuft seit dem Umbau das hier beschriebene **Pocket D20**.
+- **Magic 8 Ball** (Original: **Razvan Costache**, Fork [`Stonerrock/magic-8-ball`](https://github.com/Stonerrock/magic-8-ball)): Vorlage für die Magic-8-Ball-App, QMI8658-Ausrichtung & Schüttellogik sowie Antworttexte (**MIT License**) und die 26 Original-Grafiken in `device/main/embed_m8/*.imgz` (**CC BY-NC-SA 4.0**, nicht-kommerziell).
 
 ---
 
