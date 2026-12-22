@@ -33,56 +33,56 @@ static const EnemyDef k_enemies[ENEMY_COUNT] = {
     {"Baron von Stichwort",     "Baron von Quip"},
 };
 
-/* 12 eigene, rechtssichere Fantasy-/Piraten-Spruchpaare (ASCII-sicher) */
+/* 12 eigene, knackige Fantasy-/Piraten-Spruchpaare (ASCII-sicher, 1-2 Zeilen) */
 static const QuipPair k_quips[] = {
-    {"Dein Schwert sieht aus wie ein Brotmesser!",
-     "Your sword looks like a butter knife!",
-     "Passend -- du bist ja gleich toast!",
-     "Fitting -- you are about to be toast!"},
-    {"Selbst ein Goblin kaempft eleganter als du!",
-     "Even a goblin fights with more grace!",
-     "Kein Wunder, ich trainiere mit deinen Ahnen.",
-     "No wonder, I spar with your ancestors."},
-    {"Nach diesem Kampf wirst du um Gnade winseln!",
-     "After this duel you will beg for mercy!",
-     "Nur darum, dass dein Mundwerk endlich ruht.",
-     "Only for your endless bragging to stop."},
-    {"Mein Holzbein hat mehr Schneid als deine Klinge!",
-     "My peg leg has more edge than your blade!",
-     "Dann pass auf, dass ich kein Kleinholz mache!",
-     "Then mind I do not turn it into firewood!"},
-    {"Du stolperst ja schon ueber deinen Schatten!",
-     "You trip over your very own shadow!",
-     "Und du rennst in die Sonne aus Angst davor!",
-     "And you flee to the dark in fear of mine!"},
-    {"Deine Ruestung klappert wie ein Suppentopf!",
-     "Your armor clatters like a soup pot!",
-     "Perfekt -- heute serviere ich dir Niederlage.",
-     "Perfect -- today I serve you defeat."},
-    {"Jeder Seemann lacht ueber deinen Ausfallschritt!",
-     "Every sailor laughs at your clumsy lunge!",
-     "Nicht mehr, sobald du ueber Bord gehst!",
-     "They will stop once you fly overboard!"},
-    {"Hast du das Fechten in einer Muehle gelernt?",
-     "Did you learn swordplay inside a windmill?",
-     "Ja -- darum puste ich dich gleich weg!",
-     "Yes -- that is why I blow you away!"},
-    {"Ein einziger Hauch und du liegst im Staub!",
-     "One tiny puff and you hit the dust!",
-     "Bei deinem Atem wuerde jeder umfallen!",
-     "With that breath, anyone would faint!"},
-    {"Dein Mut ist kleiner als eine Kupfermuenze!",
-     "Your courage is smaller than a copper coin!",
-     "Doch dein Verstand passt in ein Nadelohr!",
-     "Yet your wit fits inside a needle eye!"},
-    {"Niemand hier hat je einen schlechteren Duellanten erlebt!",
-     "Nobody here has seen a worse duelist!",
-     "Offenbar hast du noch nie in einen Spiegel geblickt.",
-     "Clearly you have never looked in a mirror."},
-    {"Heute endet deine Legende in dieser Taverne!",
-     "Today your legend ends inside this tavern!",
-     "Und deine wird nicht einmal aufgeschrieben!",
-     "And yours was never worth writing down!"},
+    {"Dein Schwert ist ein Brotmesser!",
+     "Your sword is a butter knife!",
+     "Passend -- du bist gleich Toast!",
+     "Fitting -- you are soon toast!"},
+    {"Ein Goblin ficht besser als du!",
+     "A goblin fights better than you!",
+     "Klar, ich uebe mit deinen Ahnen!",
+     "True, I spar with your kin!"},
+    {"Bald winselst du um Gnade!",
+     "Soon you will beg for mercy!",
+     "Nur, damit dein Mundwerk ruht!",
+     "Only so your mouth shuts up!"},
+    {"Mein Holzbein ist schaerfer!",
+     "My peg leg is sharper!",
+     "Gleich mache ich Kleinholz draus!",
+     "Soon it will be firewood!"},
+    {"Du stolperst ueber deinen Schatten!",
+     "You trip on your own shadow!",
+     "Du rennst aus Angst ins Dunkel!",
+     "You hide in fear of mine!"},
+    {"Deine Ruestung ist ein Suppentopf!",
+     "Your armor is a soup pot!",
+     "Heute serviere ich Niederlage!",
+     "Today I serve you defeat!"},
+    {"Jeder lacht ueber deinen Schritt!",
+     "All laugh at your clumsy step!",
+     "Bis du gleich ueber Bord gehst!",
+     "Until you fly overboard!"},
+    {"Fechten in der Muehle gelernt?",
+     "Learned swordplay in a mill?",
+     "Ja -- ich puste dich weg!",
+     "Yes -- now I blow you away!"},
+    {"Ein Hauch und du liegst am Boden!",
+     "One puff and you hit the floor!",
+     "Bei deinem Atem faellt jeder!",
+     "Your breath drops anyone!"},
+    {"Dein Mut ist eine Kupfermuenze!",
+     "Your courage is one copper coin!",
+     "Dein Witz passt ins Nadelohr!",
+     "Your wit fits a needle eye!"},
+    {"Schlechtester Duellant aller Zeiten!",
+     "Worst duelist ever seen!",
+     "Nie in einen Spiegel geschaut?",
+     "Never looked in a mirror?"},
+    {"Hier endet deine Legende!",
+     "Here ends your tiny legend!",
+     "Deine wird nicht mal notiert!",
+     "Yours is not worth noting!"},
 };
 
 #define QUIP_COUNT ((int)(sizeof(k_quips) / sizeof(k_quips[0])))
@@ -241,7 +241,7 @@ static void render_duel(void) {
     }
     if (s_phase == 0) {
         lv_label_set_text(s_clash_lab, "><");
-        lv_label_set_text(s_fb_lab, app_tr("Waehle den besten Konter!", "Pick the sharpest comeback!"));
+        lv_label_set_text(s_fb_lab, app_tr("Konter zur Beleidigung waehlen!", "Pick the matching comeback!"));
         lv_obj_set_style_text_color(s_fb_lab, lv_color_make(212, 198, 174), 0);
     }
 }
@@ -349,8 +349,8 @@ static void duel_init(const AppHostCtx *ctx) {
 
     /* Spruch-Karte */
     s_insult_box = lv_obj_create(s_layer);
-    lv_obj_set_size(s_insult_box, 324, 80);
-    lv_obj_align(s_insult_box, LV_ALIGN_TOP_MID, 0, 104);
+    lv_obj_set_size(s_insult_box, 324, 82);
+    lv_obj_align(s_insult_box, LV_ALIGN_TOP_MID, 0, 102);
     lv_obj_set_style_bg_color(s_insult_box, lv_color_make(28, 20, 26), 0);
     lv_obj_set_style_bg_opa(s_insult_box, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(s_insult_box, 14, 0);
@@ -369,7 +369,7 @@ static void duel_init(const AppHostCtx *ctx) {
 
     s_fb_lab = lv_label_create(s_layer);
     lv_obj_set_style_text_font(s_fb_lab, &lv_font_montserrat_14, 0);
-    lv_obj_align(s_fb_lab, LV_ALIGN_TOP_MID, 0, 360);
+    lv_obj_align(s_fb_lab, LV_ALIGN_TOP_MID, 0, 358);
 
     s_rec_lab = lv_label_create(s_layer);
     lv_obj_set_style_text_font(s_rec_lab, &lv_font_montserrat_14, 0);
@@ -379,12 +379,12 @@ static void duel_init(const AppHostCtx *ctx) {
     /* 3 grosse Antwort-Buttons direkt auf ctx->scr */
     for (int i = 0; i < 3; i++) {
         lv_obj_t *b = app_make_btn(ctx->scr, "", on_opt_btn, (void *)(intptr_t)i);
-        lv_obj_set_size(b, 304, 46);
-        lv_obj_align(b, LV_ALIGN_TOP_MID, 0, 194 + i * 54);
-        lv_obj_set_ext_click_area(b, 6);
+        lv_obj_set_size(b, 306, 48);
+        lv_obj_align(b, LV_ALIGN_TOP_MID, 0, 192 + i * 54);
+        lv_obj_set_ext_click_area(b, 4);
         lv_obj_t *lab = lv_obj_get_child(b, 0);
         if (lab) {
-            lv_obj_set_width(lab, 282);
+            lv_obj_set_width(lab, 286);
             lv_label_set_long_mode(lab, LV_LABEL_LONG_WRAP);
             lv_obj_set_style_text_align(lab, LV_TEXT_ALIGN_CENTER, 0);
             lv_obj_set_style_text_font(lab, &lv_font_montserrat_14, 0);

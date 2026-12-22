@@ -337,12 +337,12 @@ static void sim_tick(lv_timer_t *tm) {
             g->fall_px = 0;
             g->dir = 1;
             g->x = (float)(lv->start_x * TILE_SZ + TILE_SZ / 2);
-            g->y = (float)(lv->start_y * TILE_SZ + TILE_SZ - 9);
-            lv_obj_set_style_bg_color(g->obj, lv_color_make(94, 214, 102), 0);
-            lv_obj_set_style_border_color(g->obj, lv_color_make(224, 250, 200), 0);
+            g->y = (float)(lv->start_y * TILE_SZ + TILE_SZ - 10);
+            lv_obj_set_style_bg_color(g->obj, lv_color_make(98, 232, 108), 0);
+            lv_obj_set_style_border_color(g->obj, lv_color_make(255, 244, 196), 0);
             app_set_hidden(g->obj, 0);
             app_set_hidden(g->chute, 1);
-            s_spawn_cd = 28;
+            s_spawn_cd = 42;
         }
     }
 
@@ -395,7 +395,7 @@ static void sim_tick(lv_timer_t *tm) {
             }
             if (g->stopper) {
                 g->stopper = 0;
-                lv_obj_set_style_bg_color(g->obj, lv_color_make(94, 214, 102), 0);
+                lv_obj_set_style_bg_color(g->obj, lv_color_make(98, 232, 108), 0);
             }
         } else {
             if (g->fall_px > 56 && !g->glider) {
@@ -407,11 +407,11 @@ static void sim_tick(lv_timer_t *tm) {
                 continue;
             }
             g->fall_px = 0;
-            g->y = (float)(foot_r * TILE_SZ - 9);
+            g->y = (float)(foot_r * TILE_SZ - 10);
 
             if (!g->stopper) {
-                float nx = g->x + (float)g->dir * 1.15f;
-                int front_c = (int)((nx + (float)g->dir * 6.0f) / TILE_SZ);
+                float nx = g->x + (float)g->dir * 0.72f;
+                int front_c = (int)((nx + (float)g->dir * 7.0f) / TILE_SZ);
                 int body_r = (int)(g->y / TILE_SZ);
 
                 int hit_stopper = 0;
@@ -435,9 +435,9 @@ static void sim_tick(lv_timer_t *tm) {
             }
         }
 
-        lv_obj_set_pos(g->obj, FIELD_X + (int32_t)g->x - 7, FIELD_Y + (int32_t)g->y - 9);
+        lv_obj_set_pos(g->obj, FIELD_X + (int32_t)g->x - 8, FIELD_Y + (int32_t)g->y - 10);
         if (g->glider) {
-            lv_obj_set_pos(g->chute, FIELD_X + (int32_t)g->x - 9, FIELD_Y + (int32_t)g->y - 17);
+            lv_obj_set_pos(g->chute, FIELD_X + (int32_t)g->x - 10, FIELD_Y + (int32_t)g->y - 19);
             app_set_hidden(g->chute, 0);
         }
     }
@@ -470,7 +470,7 @@ static void on_field_tap(lv_event_t *e) {
     float fy = (float)(pt.y - FIELD_Y);
 
     int best = -1;
-    float best_d2 = 34.0f * 34.0f;
+    float best_d2 = 46.0f * 46.0f;
     for (int i = 0; i < MAX_GOBLINS; i++) {
         if (!s_gobs[i].active || !s_gobs[i].alive) {
             continue;
@@ -494,35 +494,48 @@ static void on_field_tap(lv_event_t *e) {
     int applied = 0;
 
     if (s_tool == TOOL_BRIDGE) {
-        /* Baut bis zu 3 Bruecken-Planken voraus auf Fusshoehe */
-        int placed = 0;
-        for (int k = 1; k <= 3; k++) {
+        /* Smart-Bruecke: sucht naechste Luecke bis 4 Felder voraus und baut bis zu 3 Planken */
+        int gap_c = -1;
+        for (int k = 1; k <= 4; k++) {
             int tc = c + g->dir * k;
             if (tc >= 0 && tc < GRID_W && floor_r >= 0 && floor_r < GRID_H &&
                 s_grid[floor_r][tc] == T_EMPTY) {
-                s_grid[floor_r][tc] = T_BRDG;
-                paint_tile(floor_r, tc);
-                placed++;
+                gap_c = tc;
+                break;
             }
         }
-        applied = (placed > 0) ? 1 : 0;
+        if (gap_c >= 0) {
+            int placed = 0;
+            for (int k = 0; k < 3; k++) {
+                int tc = gap_c + g->dir * k;
+                if (tc >= 0 && tc < GRID_W && floor_r >= 0 && floor_r < GRID_H &&
+                    s_grid[floor_r][tc] == T_EMPTY) {
+                    s_grid[floor_r][tc] = T_BRDG;
+                    paint_tile(floor_r, tc);
+                    placed++;
+                }
+            }
+            applied = (placed > 0) ? 1 : 0;
+        }
     } else if (s_tool == TOOL_DIG) {
-        /* Graebt DIRT voraus oder direkt unter den Fuessen weg */
-        int fc = c + g->dir;
-        if (fc >= 0 && fc < GRID_W && r >= 0 && r < GRID_H && s_grid[r][fc] == T_DIRT) {
-            s_grid[r][fc] = T_EMPTY;
-            paint_tile(r, fc);
-            applied = 1;
-        } else if (c >= 0 && c < GRID_W && floor_r >= 0 && floor_r < GRID_H &&
-                   s_grid[floor_r][c] == T_DIRT) {
-            s_grid[floor_r][c] = T_EMPTY;
-            paint_tile(floor_r, c);
-            applied = 1;
+        /* Smart-Graben: prueft voraus, darunter sowie +/-1..2 Nachbarspalten */
+        const int cand_dc[5] = {g->dir, 0, g->dir * 2, -g->dir, g->dir};
+        const int cand_r[5] = {r, floor_r, floor_r, floor_r, floor_r};
+        for (int k = 0; k < 5; k++) {
+            int tc = c + cand_dc[k];
+            int tr = cand_r[k];
+            if (tc >= 0 && tc < GRID_W && tr >= 0 && tr < GRID_H &&
+                s_grid[tr][tc] == T_DIRT) {
+                s_grid[tr][tc] = T_EMPTY;
+                paint_tile(tr, tc);
+                applied = 1;
+                break;
+            }
         }
     } else if (s_tool == TOOL_STOP) {
         if (!g->stopper) {
             g->stopper = 1;
-            lv_obj_set_style_bg_color(g->obj, lv_color_make(235, 92, 82), 0);
+            lv_obj_set_style_bg_color(g->obj, lv_color_make(240, 84, 78), 0);
             applied = 1;
         }
     } else if (s_tool == TOOL_GLIDE) {
@@ -633,23 +646,23 @@ static void gob_init(const AppHostCtx *ctx) {
     lv_obj_set_style_border_width(s_chest_obj, 2, 0);
     lv_obj_set_clickable(s_chest_obj, false);
 
-    /* Goblins + Schirm */
+    /* Goblins + Schirm (groesser & kontrastreicher fuer 1.75") */
     for (int i = 0; i < MAX_GOBLINS; i++) {
         lv_obj_t *o = lv_obj_create(s_layer);
         lv_obj_remove_style_all(o);
-        lv_obj_set_size(o, 14, 18);
-        lv_obj_set_style_radius(o, 5, 0);
-        lv_obj_set_style_bg_color(o, lv_color_make(94, 214, 102), 0);
+        lv_obj_set_size(o, 16, 20);
+        lv_obj_set_style_radius(o, 6, 0);
+        lv_obj_set_style_bg_color(o, lv_color_make(98, 232, 108), 0);
         lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
-        lv_obj_set_style_border_color(o, lv_color_make(224, 250, 200), 0);
-        lv_obj_set_style_border_width(o, 1, 0);
+        lv_obj_set_style_border_color(o, lv_color_make(255, 244, 196), 0);
+        lv_obj_set_style_border_width(o, 2, 0);
         lv_obj_set_clickable(o, false);
         app_set_hidden(o, 1);
         s_gobs[i].obj = o;
 
         lv_obj_t *ch = lv_obj_create(s_layer);
         lv_obj_remove_style_all(ch);
-        lv_obj_set_size(ch, 18, 7);
+        lv_obj_set_size(ch, 20, 8);
         lv_obj_set_style_radius(ch, 4, 0);
         lv_obj_set_style_bg_color(ch, lv_color_make(255, 218, 96), 0);
         lv_obj_set_style_bg_opa(ch, LV_OPA_COVER, 0);

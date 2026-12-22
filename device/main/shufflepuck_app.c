@@ -27,11 +27,12 @@ static const char *NVS_NS = "pocket_puck";
 #define GOAL_L      (TBL_MID_X - GOAL_W * 0.5f)
 #define GOAL_R      (TBL_MID_X + GOAL_W * 0.5f)
 
-#define PUCK_R      12.0f
-#define PAD_R       22.0f
-#define WIN_GOALS   5
-#define MAX_SPEED   11.5f
-#define FRICTION    0.996f
+#define PUCK_R         12.0f
+#define PAD_R          25.0f
+#define TOUCH_OFFSET_Y 28.0f
+#define WIN_GOALS      5
+#define MAX_SPEED      9.5f
+#define FRICTION       0.996f
 
 static int s_active = 0;
 static int s_game_over = 0;
@@ -120,7 +121,7 @@ static void serve_puck(int toward_you) {
     s_px = TBL_MID_X;
     s_py = TBL_MID_Y + (toward_you ? -18.0f : 18.0f);
     float ang = ((float)(esp_random() % 60u) - 30.0f) * 0.017453f;
-    float spd = 3.6f;
+    float spd = 3.1f;
     s_vx = sinf(ang) * spd;
     s_vy = cosf(ang) * (toward_you ? spd : -spd);
     s_pause_ticks = 22;
@@ -223,7 +224,7 @@ static void physics_tick(lv_timer_t *tm) {
             target_y = clampf(s_py - 28.0f, 102.0f, TBL_MID_Y - PAD_R - 14.0f);
         }
     }
-    float ai_spd = 4.9f + (float)s_score_you * 0.3f;
+    float ai_spd = 3.7f + (float)s_score_you * 0.25f;
     float adx = target_x - s_ai_x;
     float ady = target_y - s_ai_y;
     float adist = sqrtf(adx * adx + ady * ady);
@@ -360,7 +361,7 @@ static void on_touch_pad(lv_event_t *e) {
     lv_indev_get_point(indev, &pt);
     s_touching = 1;
     s_you_tx = clampf((float)pt.x, TBL_L + PAD_R, TBL_R - PAD_R);
-    s_you_ty = clampf((float)pt.y, TBL_MID_Y + PAD_R - 6.0f, TBL_B - PAD_R);
+    s_you_ty = clampf((float)pt.y - TOUCH_OFFSET_Y, TBL_MID_Y + PAD_R - 6.0f, TBL_B - PAD_R);
 }
 
 static void on_reset_btn(lv_event_t *e) {
@@ -488,11 +489,11 @@ static void puck_init(const AppHostCtx *ctx) {
     lv_obj_center(s_banner_lab);
     app_set_hidden(s_banner, 1);
 
-    /* Touch-Pad direkt auf ctx->scr (untere Haelfte) */
+    /* Touch-Pad direkt auf ctx->scr (untere Haelfte, Schild liegt 28px ueber Finger) */
     s_touch_pad = lv_obj_create(ctx->scr);
     lv_obj_remove_style_all(s_touch_pad);
     lv_obj_set_size(s_touch_pad, 320, 200);
-    lv_obj_align(s_touch_pad, LV_ALIGN_TOP_MID, 0, 196);
+    lv_obj_align(s_touch_pad, LV_ALIGN_TOP_MID, 0, 200);
     lv_obj_set_clickable(s_touch_pad, true);
     lv_obj_set_scrollable(s_touch_pad, false);
     lv_obj_add_event_cb(s_touch_pad, on_touch_pad, LV_EVENT_PRESSED, NULL);
@@ -503,7 +504,7 @@ static void puck_init(const AppHostCtx *ctx) {
 
     s_reset_btn = app_make_btn(ctx->scr, "Neu", on_reset_btn, NULL);
     lv_obj_set_size(s_reset_btn, 128, 32);
-    lv_obj_align(s_reset_btn, LV_ALIGN_TOP_MID, 0, 400);
+    lv_obj_align(s_reset_btn, LV_ALIGN_TOP_MID, 0, 402);
     lv_obj_set_ext_click_area(s_reset_btn, 8);
     lv_obj_t *rlab = lv_obj_get_child(s_reset_btn, 0);
     if (rlab) {

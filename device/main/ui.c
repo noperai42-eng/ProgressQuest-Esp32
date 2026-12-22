@@ -39,10 +39,14 @@ static const AppDesc *const k_apps[] = {
 
 #define APP_COUNT ((int)(sizeof(k_apps) / sizeof(k_apps[0])))
 #define CAROUSEL_SLOTS       3   /* 0=links, 1=mitte, 2=rechts */
-#define CAROUSEL_SPACING     242
+#define CAROUSEL_CARD_W      248
+#define CAROUSEL_CARD_H      136
+#define CAROUSEL_CARD_Y      122
+#define CAROUSEL_SPACING     272
 #define CAROUSEL_SWIPE_PX    38
 #define CAROUSEL_TAP_PX      20
-#define CAROUSEL_ANIM_MS     170
+#define CAROUSEL_ANIM_MS     125
+#define CAROUSEL_SNAP_CAP_PX 140
 #define BOOT_HOLD_TICKS 10 /* 10 * 80ms = ~800ms langes Druecken fuer Zurueck */
 
 #define SCREEN_DIM_MS      60000u
@@ -370,9 +374,9 @@ static void position_carousel_cards(void) {
     if (!s_card[0] || !s_card[1] || !s_card[2]) {
         return;
     }
-    lv_obj_align(s_card[0], LV_ALIGN_TOP_MID, -CAROUSEL_SPACING + (int)s_carousel_x, 136);
-    lv_obj_align(s_card[1], LV_ALIGN_TOP_MID, (int)s_carousel_x, 118);
-    lv_obj_align(s_card[2], LV_ALIGN_TOP_MID, CAROUSEL_SPACING + (int)s_carousel_x, 136);
+    lv_obj_align(s_card[0], LV_ALIGN_TOP_MID, -CAROUSEL_SPACING + (int)s_carousel_x, CAROUSEL_CARD_Y);
+    lv_obj_align(s_card[1], LV_ALIGN_TOP_MID, (int)s_carousel_x, CAROUSEL_CARD_Y);
+    lv_obj_align(s_card[2], LV_ALIGN_TOP_MID, CAROUSEL_SPACING + (int)s_carousel_x, CAROUSEL_CARD_Y);
 }
 
 static void carousel_anim_exec(void *var, int32_t v) {
@@ -382,6 +386,11 @@ static void carousel_anim_exec(void *var, int32_t v) {
 
 static void animate_carousel_from(int32_t from_x, uint32_t dur_ms) {
     lv_anim_delete(&s_carousel_x, carousel_anim_exec);
+    if (from_x > CAROUSEL_SNAP_CAP_PX) {
+        from_x = CAROUSEL_SNAP_CAP_PX;
+    } else if (from_x < -CAROUSEL_SNAP_CAP_PX) {
+        from_x = -CAROUSEL_SNAP_CAP_PX;
+    }
     s_carousel_x = from_x;
     position_carousel_cards();
     lv_anim_t a;
@@ -642,12 +651,12 @@ static void on_carousel_touch(lv_event_t *e) {
             s_carousel_x = 0;
             position_carousel_cards();
 
-            if (s_drag_start_x < 98) {
+            if (s_drag_start_x < 104) {
                 app_audio_play(APP_SFX_CLICK);
                 step_carousel(-1, 1);
                 return;
             }
-            if (s_drag_start_x > 368) {
+            if (s_drag_start_x > 362) {
                 app_audio_play(APP_SFX_CLICK);
                 step_carousel(1, 1);
                 return;
@@ -822,12 +831,12 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
     lv_obj_set_style_text_font(s_home_sub_lab, &lv_font_montserrat_14, 0);
     lv_obj_center(s_home_sub_lab);
 
-    /* Karussell-Karten in s_home_layer (sauber am runden 466x466-Rand geclippt) */
+    /* Karussell-Karten in s_home_layer: einheitliche Groesse (kein Groessensprung/Tearing) */
     for (int i = 0; i < CAROUSEL_SLOTS; i++) {
         int is_mid = (i == 1);
         lv_obj_t *c = lv_obj_create(s_home_layer);
-        lv_obj_set_size(c, is_mid ? 268 : 176, is_mid ? 144 : 108);
-        lv_obj_set_style_radius(c, is_mid ? 18 : 14, 0);
+        lv_obj_set_size(c, CAROUSEL_CARD_W, CAROUSEL_CARD_H);
+        lv_obj_set_style_radius(c, 18, 0);
         lv_obj_set_style_pad_all(c, 0, 0);
         lv_obj_set_scrollable(c, false);
         lv_obj_set_clickable(c, false);
@@ -841,7 +850,7 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
             lv_obj_t *il = lv_label_create(c);
             lv_obj_set_style_text_font(il, &lv_font_montserrat_14, 0);
             lv_obj_set_style_text_color(il, lv_color_make(184, 166, 134), 0);
-            lv_obj_align(il, LV_ALIGN_TOP_MID, 0, 12);
+            lv_obj_align(il, LV_ALIGN_TOP_MID, 0, 10);
             s_card_idx_lab[i] = il;
 
             lv_obj_t *tl = lv_label_create(c);
@@ -859,31 +868,31 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
             lv_obj_t *hl = lv_label_create(c);
             lv_obj_set_style_text_font(hl, &lv_font_montserrat_14, 0);
             lv_obj_set_style_text_color(hl, lv_color_make(172, 158, 132), 0);
-            lv_obj_align(hl, LV_ALIGN_BOTTOM_MID, 0, -12);
+            lv_obj_align(hl, LV_ALIGN_BOTTOM_MID, 0, -10);
             s_card_hint_lab[i] = hl;
         } else {
-            lv_obj_set_style_bg_color(c, lv_color_make(14, 11, 18), 0);
+            lv_obj_set_style_bg_color(c, lv_color_make(16, 13, 20), 0);
             lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
-            lv_obj_set_style_border_color(c, lv_color_make(84, 70, 48), 0);
-            lv_obj_set_style_border_width(c, 1, 0);
+            lv_obj_set_style_border_color(c, lv_color_make(96, 80, 54), 0);
+            lv_obj_set_style_border_width(c, 2, 0);
 
             s_card_idx_lab[i] = NULL;
             s_card_hint_lab[i] = NULL;
 
             lv_obj_t *tl = lv_label_create(c);
-            lv_obj_set_style_text_font(tl, &lv_font_montserrat_16, 0);
-            lv_obj_set_style_text_color(tl, lv_color_make(190, 176, 150), 0);
-            lv_obj_set_width(tl, 158);
+            lv_obj_set_style_text_font(tl, &lv_font_montserrat_20, 0);
+            lv_obj_set_style_text_color(tl, lv_color_make(198, 184, 156), 0);
+            lv_obj_set_width(tl, 224);
             lv_obj_set_style_text_align(tl, LV_TEXT_ALIGN_CENTER, 0);
             lv_obj_align(tl, LV_ALIGN_CENTER, 0, -10);
             s_card_title_lab[i] = tl;
 
             lv_obj_t *sl = lv_label_create(c);
             lv_obj_set_style_text_font(sl, &lv_font_montserrat_14, 0);
-            lv_obj_set_style_text_color(sl, lv_color_make(144, 132, 114), 0);
-            lv_obj_set_width(sl, 158);
+            lv_obj_set_style_text_color(sl, lv_color_make(154, 142, 122), 0);
+            lv_obj_set_width(sl, 224);
             lv_obj_set_style_text_align(sl, LV_TEXT_ALIGN_CENTER, 0);
-            lv_obj_align(sl, LV_ALIGN_CENTER, 0, 14);
+            lv_obj_align(sl, LV_ALIGN_CENTER, 0, 16);
             s_card_sub_lab[i] = sl;
         }
         s_card[i] = c;
