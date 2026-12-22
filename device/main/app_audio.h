@@ -20,8 +20,30 @@ typedef enum {
     APP_SFX_PORTAL,
     APP_SFX_LOCK_PIN,
     APP_SFX_LOCK_BREAK,
-    APP_SFX_LOCK_OPEN
+    APP_SFX_LOCK_OPEN,
+    APP_SFX_KAISER_FANFARE,
+    APP_SFX_KAISER_BAD,
+    APP_SFX_PUCK_HIT,
+    APP_SFX_PUCK_GOAL,
+    APP_SFX_SWORD_CLANG,
+    APP_SFX_GOBLIN_BUILD,
+    APP_SFX_GOBLIN_SAVE
 } AppSfx;
+
+typedef enum {
+    APP_BGM_MENU = 0,
+    APP_BGM_DUNGEON,
+    APP_BGM_DICE,
+    APP_BGM_MAGIC8,
+    APP_BGM_MAZE,
+    APP_BGM_LOCKPICK,
+    APP_BGM_KAISER,
+    APP_BGM_PUCK,
+    APP_BGM_DUEL,
+    APP_BGM_GOBLINS,
+    APP_BGM_TILTPONG,
+    APP_BGM_COUNT
+} AppBgmTrack;
 
 /* Initialisiert NVS-Tonstatus, ES8311-Codec (I2S) und den FreeRTOS-Audio-Task. */
 void app_audio_init(void);
@@ -37,3 +59,16 @@ int app_audio_toggle(void);
 int app_audio_get_volume(void);
 void app_audio_set_volume(int pct);
 int app_audio_volume_step(int delta_pct);
+
+/* Getrennter Musik-Schalter (NVS), SFX laufen weiter wenn Musik AUS ist. */
+int app_audio_is_music_enabled(void);
+void app_audio_set_music_enabled(int on);
+int app_audio_toggle_music(void);
+
+/* Loopende Hintergrundmusik (respektiert Lautstaerke/Mute & Musik-Schalter). */
+void app_audio_set_music(int on);
+void app_audio_set_music_track(AppBgmTrack track);
+int app_audio_is_music_active(void);
+
+/* Musik-Pegel relativ zur Nutzerlautstaerke (0..100 %, z. B. 28 beim Dimmen). */
+void app_audio_set_music_duck(int pct);

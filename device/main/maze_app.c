@@ -452,6 +452,9 @@ static void format_time_ms(uint32_t ms, char *buf, size_t len) {
 }
 
 static void nvs_load_stats(void) {
+    s_best_ms = 0;
+    s_best_gold = 0;
+    s_total_gold = 0;
     nvs_handle_t h = 0;
     if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) {
         return;
@@ -1495,6 +1498,7 @@ static void maze_app_enter(void) {
     s_last_portal_opa = -1;
     s_last_hud_sec = UINT32_MAX;
     s_active = 1;
+    nvs_load_stats();
 
     app_set_hidden(s_layer, 0);
     start_new_run();

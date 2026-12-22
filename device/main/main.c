@@ -1,5 +1,6 @@
 #include "esp_log.h"
 #include "esp_random.h"
+#include "esp_sleep.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -11,8 +12,10 @@
 #include "esp_io_expander.h"
 
 #include "bsp/esp-bsp.h"
+#include "bsp/esp32_s3_touch_amoled_1_75.h"
 #include "lvgl.h"
 
+#include "app_host.h"
 #include "tami/sim.h"
 #include "persist.h"
 #include "pmic_axp2101.h"
@@ -486,7 +489,57 @@ void app_main(void) {
     int64_t last_save = 0;
     int s_was_hatched = loaded;
     int64_t last_sim = esp_timer_get_time();
+    int pwr_poll_div = 0;
     while (1) {
+        if (app_host_is_screen_off()) {
+            vTaskDelay(pdMS_TO_TICKS(80));
+            if (!app_host_is_screen_off()) {
+                continue;
+            }
+            if (bsp_display_lock(-1) == ESP_OK) {
+                /* Finger bereits auf dem Display -> sofort wecken */
+                if (gpio_get_level(BSP_LCD_TOUCH_INT) == 0) {
+                    app_host_wake_from_sleep();
+                    bsp_display_unlock();
+                    vTaskDelay(pdMS_TO_TICKS(120));
+                    continue;
+                }
+                /* AMOLED & CST9217 Reset-Pins im Light Sleep halten */
+                (void)gpio_hold_en(BSP_LCD_RST);
+                (void)gpio_hold_en(BSP_LCD_TOUCH_RST);
+                (void)gpio_wakeup_enable(BSP_LCD_TOUCH_INT, GPIO_INTR_LOW_LEVEL);
+                (void)esp_sleep_enable_gpio_wakeup();
+                (void)esp_sleep_enable_timer_wakeup(400000);
+
+                (void)esp_light_sleep_start();
+
+                esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
+                (void)gpio_wakeup_disable(BSP_LCD_TOUCH_INT);
+                (void)gpio_set_intr_type(BSP_LCD_TOUCH_INT, GPIO_INTR_NEGEDGE);
+                (void)gpio_hold_dis(BSP_LCD_TOUCH_RST);
+                (void)gpio_hold_dis(BSP_LCD_RST);
+
+                int wake_now = (cause == ESP_SLEEP_WAKEUP_GPIO ||
+                                gpio_get_level(BSP_LCD_TOUCH_INT) == 0 ||
+                                gpio_get_level(GPIO_NUM_0) == 0) ? 1 : 0;
+                if (!wake_now && s_ioexp) {
+                    uint32_t lvl = 0;
+                    if (esp_io_expander_get_level(s_ioexp, IO_EXPANDER_PIN_NUM_4, &lvl) == ESP_OK &&
+                        (lvl & IO_EXPANDER_PIN_NUM_4) != 0) {
+                        wake_now = 1;
+                    }
+                }
+                if (wake_now) {
+                    app_host_wake_from_sleep();
+                    bsp_display_unlock();
+                    vTaskDelay(pdMS_TO_TICKS(120));
+                } else {
+                    bsp_display_unlock();
+                }
+                continue;
+            }
+        }
+
         tami_cmd_t c;
         while (xQueueReceive(s_cmds, &c, 0) == pdTRUE) {
             handle_cmd(&c, current_rate());
@@ -499,8 +552,9 @@ void app_main(void) {
 
         {
             int boot = gpio_get_level(GPIO_NUM_0) == 0;
-            int pwr = 0;
-            if (s_ioexp) {
+            int pwr = s_pwr_down;
+            pwr_poll_div++;
+            if (s_ioexp && (pwr_poll_div & 1) == 0) {
                 uint32_t lvl = 0;
                 if (esp_io_expander_get_level(s_ioexp, IO_EXPANDER_PIN_NUM_4, &lvl) == ESP_OK) {
                     pwr = (lvl & IO_EXPANDER_PIN_NUM_4) != 0;
@@ -555,7 +609,7 @@ void app_main(void) {
         if (tami_ui_menu_open()) {
             ui_every_us = 400000; /* menus: rewrite sheet/log in place, no fight pose */
         }
-        if (now - last_ui >= ui_every_us) {
+        if ((tami_ui_hatched() || s_have_rep) && (now - last_ui >= ui_every_us)) {
             flush_ui();
             last_ui = now;
         }
@@ -563,7 +617,7 @@ void app_main(void) {
             persist_now();
             last_save = now;
         }
-        if (rate > 1 && now - last_status > 2000000) {
+        if (tami_ui_hatched() && rate > 1 && now - last_status > 2000000) {
             print_status(rate);
             last_status = now;
         }
