@@ -29,3 +29,8 @@ void app_audio_play(AppSfx sfx);
 int app_audio_is_enabled(void);
 void app_audio_set_enabled(int on);
 int app_audio_toggle(void);
+
+/* Lautstaerke in Prozent (0..100, Standard 60), dauerhaft in NVS gespeichert. */
+int app_audio_get_volume(void);
+void app_audio_set_volume(int pct);
+int app_audio_volume_step(int delta_pct);

@@ -15,9 +15,10 @@
 static const char *TAG = "app_audio";
 static const char *NVS_NS = "pocket_cfg";
 static const char *NVS_KEY = "snd";
+static const char *NVS_KEY_VOL = "vol";
 
 #define AUDIO_SR        22050
-#define AUDIO_VOL       68
+#define AUDIO_VOL_DEF   60
 #define AUDIO_CHUNK     256
 #define AUDIO_TWO_PI    6.2831853f
 
@@ -32,8 +33,30 @@ typedef enum {
 static esp_codec_dev_handle_t s_spk = NULL;
 static QueueHandle_t s_q = NULL;
 static volatile int s_enabled = 1;
+static volatile int s_vol = AUDIO_VOL_DEF;
+static volatile int s_vol_dirty = 1;
 static int s_muted = 1;
 static uint32_t s_noise_seed = 0x13579BDFu;
+
+static int vol_to_hw(int pct) {
+    if (pct <= 0) {
+        return 0;
+    }
+    if (pct > 100) {
+        pct = 100;
+    }
+    return 36 + (pct * 62) / 100;
+}
+
+static void save_audio_nvs(void) {
+    nvs_handle_t h = 0;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+        (void)nvs_set_u8(h, NVS_KEY, (uint8_t)s_enabled);
+        (void)nvs_set_u8(h, NVS_KEY_VOL, (uint8_t)s_vol);
+        (void)nvs_commit(h);
+        nvs_close(h);
+    }
+}
 
 static float next_noise(void) {
     s_noise_seed = s_noise_seed * 1664525u + 1013904223u;
@@ -240,8 +263,12 @@ static void audio_task(void *arg) {
         AppSfx sfx = APP_SFX_NONE;
         TickType_t wait = s_muted ? portMAX_DELAY : pdMS_TO_TICKS(80);
         if (xQueueReceive(s_q, &sfx, wait) == pdTRUE) {
-            if (!s_enabled || !s_spk || sfx == APP_SFX_NONE) {
+            if (!s_enabled || s_vol <= 0 || !s_spk || sfx == APP_SFX_NONE) {
                 continue;
+            }
+            if (s_vol_dirty) {
+                s_vol_dirty = 0;
+                (void)esp_codec_dev_set_out_vol(s_spk, vol_to_hw(s_vol));
             }
             if (s_muted) {
                 (void)esp_codec_dev_set_out_mute(s_spk, false);
@@ -257,12 +284,16 @@ static void audio_task(void *arg) {
 }
 
 void app_audio_init(void) {
-    /* Gespeicherten Tonstatus aus NVS laden */
+    /* Gespeicherten Tonstatus & Lautstaerke aus NVS laden */
     nvs_handle_t h = 0;
     if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
         uint8_t v = 1;
         if (nvs_get_u8(h, NVS_KEY, &v) == ESP_OK) {
             s_enabled = v ? 1 : 0;
+        }
+        uint8_t vol = AUDIO_VOL_DEF;
+        if (nvs_get_u8(h, NVS_KEY_VOL, &vol) == ESP_OK && vol <= 100) {
+            s_vol = (int)vol;
         }
         nvs_close(h);
     }
@@ -283,7 +314,8 @@ void app_audio_init(void) {
         s_spk = NULL;
         return;
     }
-    (void)esp_codec_dev_set_out_vol(s_spk, AUDIO_VOL);
+    (void)esp_codec_dev_set_out_vol(s_spk, vol_to_hw(s_vol));
+    s_vol_dirty = 0;
     (void)esp_codec_dev_set_out_mute(s_spk, true);
     s_muted = 1;
 
@@ -291,37 +323,78 @@ void app_audio_init(void) {
     if (s_q) {
         xTaskCreate(audio_task, "app_sfx", 4096, NULL, 3, NULL);
     }
-    ESP_LOGI(TAG, "Audio bereit (ES8311 @ %d Hz, Vol %d, Ton=%s)",
-             AUDIO_SR, AUDIO_VOL, s_enabled ? "AN" : "AUS");
+    ESP_LOGI(TAG, "Audio bereit (ES8311 @ %d Hz, Vol %d%%, Ton=%s)",
+             AUDIO_SR, s_vol, s_enabled ? "AN" : "AUS");
 }
 
 void app_audio_play(AppSfx sfx) {
-    if (!s_enabled || !s_q || !s_spk || sfx == APP_SFX_NONE) {
+    if (!s_enabled || s_vol <= 0 || !s_q || !s_spk || sfx == APP_SFX_NONE) {
         return;
     }
     (void)xQueueSend(s_q, &sfx, 0);
 }
 
 int app_audio_is_enabled(void) {
-    return s_enabled;
+    return (s_enabled && s_vol > 0) ? 1 : 0;
 }
 
 void app_audio_set_enabled(int on) {
     s_enabled = on ? 1 : 0;
-
-    nvs_handle_t h = 0;
-    if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
-        (void)nvs_set_u8(h, NVS_KEY, (uint8_t)s_enabled);
-        (void)nvs_commit(h);
-        nvs_close(h);
+    if (s_enabled && s_vol <= 0) {
+        s_vol = AUDIO_VOL_DEF;
+        s_vol_dirty = 1;
     }
-    ESP_LOGI(TAG, "Ton %s", s_enabled ? "AN" : "AUS");
+    save_audio_nvs();
+    ESP_LOGI(TAG, "Ton %s (Vol %d%%)", s_enabled ? "AN" : "AUS", s_vol);
 }
 
 int app_audio_toggle(void) {
-    app_audio_set_enabled(!s_enabled);
-    if (s_enabled) {
+    app_audio_set_enabled(!(s_enabled && s_vol > 0));
+    if (s_enabled && s_vol > 0) {
         app_audio_play(APP_SFX_CLICK);
     }
-    return s_enabled;
+    return app_audio_is_enabled();
+}
+
+int app_audio_get_volume(void) {
+    return s_vol;
+}
+
+void app_audio_set_volume(int pct) {
+    if (pct < 0) {
+        pct = 0;
+    } else if (pct > 100) {
+        pct = 100;
+    }
+    s_vol = pct;
+    s_vol_dirty = 1;
+    s_enabled = (pct > 0) ? 1 : 0;
+    save_audio_nvs();
+    ESP_LOGI(TAG, "Lautstaerke gesetzt: %d%% (Ton=%s)", s_vol, s_enabled ? "AN" : "AUS");
+}
+
+int app_audio_volume_step(int delta_pct) {
+    int next;
+    if (delta_pct > 0 && !s_enabled) {
+        next = (s_vol > 0) ? s_vol : 20;
+    } else if (delta_pct < 0 && !s_enabled) {
+        next = 0;
+    } else {
+        next = s_vol + delta_pct;
+    }
+    if (next < 0) {
+        next = 0;
+    } else if (next > 100) {
+        next = 100;
+    }
+    /* Auf 20%-Stufen einrasten */
+    next = ((next + 10) / 20) * 20;
+    if (next > 100) {
+        next = 100;
+    }
+    app_audio_set_volume(next);
+    if (next > 0) {
+        app_audio_play(APP_SFX_CLICK);
+    }
+    return next;
 }

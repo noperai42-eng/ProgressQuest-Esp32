@@ -55,13 +55,13 @@ static lv_obj_t *s_home_bg;
 static lv_obj_t *s_home_title_chip;
 static lv_obj_t *s_home_sub_chip;
 static lv_obj_t *s_home_sub_lab;
-static lv_obj_t *s_home_hint_chip;
-static lv_obj_t *s_home_hint_lab;
 static lv_obj_t *s_app_btn[LAUNCHER_PAGE_SIZE];
 static lv_obj_t *s_app_title_lab[LAUNCHER_PAGE_SIZE];
 static lv_obj_t *s_app_sub_lab[LAUNCHER_PAGE_SIZE];
 static lv_obj_t *s_lang_btn;
 static lv_obj_t *s_snd_btn;
+static lv_obj_t *s_vol_down_btn;
+static lv_obj_t *s_vol_up_btn;
 static lv_obj_t *s_page_prev_btn;
 static lv_obj_t *s_page_next_btn;
 
@@ -334,6 +334,8 @@ static void render_launcher(void) {
     app_set_hidden(s_home_layer, !in_home);
     app_set_hidden(s_lang_btn, !in_home);
     app_set_hidden(s_snd_btn, !in_home);
+    app_set_hidden(s_vol_down_btn, !in_home);
+    app_set_hidden(s_vol_up_btn, !in_home);
     app_set_hidden(s_back_btn, in_home);
 
     if (in_home) {
@@ -346,16 +348,22 @@ static void render_launcher(void) {
 
     /* Alle Texte an die globale Sprache anpassen */
     lv_label_set_text(s_home_sub_lab, app_tr("Hauptmenue", "Main Menu"));
-    lv_label_set_text(s_home_hint_lab, app_tr("BOOT halten = Menue", "Hold BOOT = Menu"));
     app_set_btn_text(s_back_btn, app_tr("< Menue", "< Menu"));
     app_set_btn_text(s_lang_btn, app_tr("Sprache: DE", "Lang: EN"));
     app_style_btn(s_lang_btn, 0);
 
     int snd_on = app_audio_is_enabled();
-    app_set_btn_text(s_snd_btn,
-                     snd_on ? app_tr("Ton: AN", "SFX: ON")
-                            : app_tr("Ton: AUS", "SFX: OFF"));
-    app_style_btn(s_snd_btn, snd_on ? 1 : 3);
+    int vol = app_audio_get_volume();
+    char sbuf[24];
+    if (snd_on) {
+        snprintf(sbuf, sizeof(sbuf), app_tr("Ton: %d%%", "Vol: %d%%"), vol);
+    } else {
+        snprintf(sbuf, sizeof(sbuf), "%s", app_tr("Ton: AUS", "Vol: OFF"));
+    }
+    app_set_btn_text(s_snd_btn, sbuf);
+    app_style_btn(s_snd_btn, snd_on ? 0 : 3);
+    app_style_btn(s_vol_down_btn, (snd_on && vol > 0) ? 0 : 3);
+    app_style_btn(s_vol_up_btn, (snd_on && vol >= 100) ? 3 : 0);
 
     int total_pages = (APP_COUNT + LAUNCHER_PAGE_SIZE - 1) / LAUNCHER_PAGE_SIZE;
     if (total_pages < 1) {
@@ -388,7 +396,7 @@ static void render_launcher(void) {
         lv_label_set_text(s_app_title_lab[i], app_tr(app->title_de, app->title_en));
         lv_label_set_text(s_app_sub_lab[i], app_tr(app->subtitle_de, app->subtitle_en));
         lv_obj_align(s_app_btn[i], LV_ALIGN_TOP_MID, 0, start_y + i * step_y);
-        app_style_btn(s_app_btn[i], (idx == s_sel_app) ? 1 : app->accent);
+        app_style_btn(s_app_btn[i], app->accent);
     }
 
     int show_pager = in_home && (total_pages > 1);
@@ -472,6 +480,15 @@ static void on_snd_btn(lv_event_t *e) {
         return;
     }
     (void)app_audio_toggle();
+    render_launcher();
+}
+
+static void on_vol_btn(lv_event_t *e) {
+    if (s_active_app >= 0) {
+        return;
+    }
+    int delta = (int)(intptr_t)lv_event_get_user_data(e);
+    (void)app_audio_volume_step(delta);
     render_launcher();
 }
 
@@ -604,13 +621,6 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
     lv_obj_set_style_text_font(s_home_sub_lab, &lv_font_montserrat_14, 0);
     lv_obj_center(s_home_sub_lab);
 
-    s_home_hint_chip = app_make_chip(s_home_layer, 0);
-    lv_obj_align(s_home_hint_chip, LV_ALIGN_TOP_MID, 0, 392);
-    s_home_hint_lab = lv_label_create(s_home_hint_chip);
-    lv_obj_set_style_text_color(s_home_hint_lab, lv_color_make(176, 164, 142), 0);
-    lv_obj_set_style_text_font(s_home_hint_lab, &lv_font_montserrat_14, 0);
-    lv_obj_center(s_home_hint_lab);
-
     /* App-Menue-Buttons direkt auf scr (fuer zuverlaessigen Touch ohne Clipping) */
     for (int i = 0; i < LAUNCHER_PAGE_SIZE; i++) {
         lv_obj_t *b = lv_button_create(scr);
@@ -638,35 +648,53 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
         s_app_sub_lab[i] = sl;
     }
 
-    /* Globale DE/EN- und Ton-Schalter nebeneinander im Launcher */
+    /* Untere Launcher-Reihe 1: Seiten-Buttons & Sprache */
     s_lang_btn = app_make_btn(scr, "Sprache: DE", on_lang_btn, NULL);
-    lv_obj_set_size(s_lang_btn, 114, 36);
-    lv_obj_align(s_lang_btn, LV_ALIGN_TOP_MID, -60, 344);
+    lv_obj_set_size(s_lang_btn, 130, 34);
+    lv_obj_align(s_lang_btn, LV_ALIGN_TOP_MID, 0, 342);
     lv_obj_set_ext_click_area(s_lang_btn, 8);
     lv_obj_t *lang_lab = lv_obj_get_child(s_lang_btn, 0);
     if (lang_lab) {
         lv_obj_set_style_text_font(lang_lab, &lv_font_montserrat_14, 0);
     }
 
-    s_snd_btn = app_make_btn(scr, "Ton: AN", on_snd_btn, NULL);
-    lv_obj_set_size(s_snd_btn, 102, 36);
-    lv_obj_align(s_snd_btn, LV_ALIGN_TOP_MID, 58, 344);
+    s_page_prev_btn = app_make_btn(scr, "<", on_page_btn, (void *)(intptr_t)-1);
+    lv_obj_set_size(s_page_prev_btn, 44, 34);
+    lv_obj_align(s_page_prev_btn, LV_ALIGN_TOP_MID, -96, 342);
+    app_set_hidden(s_page_prev_btn, 1);
+
+    s_page_next_btn = app_make_btn(scr, ">", on_page_btn, (void *)(intptr_t)1);
+    lv_obj_set_size(s_page_next_btn, 44, 34);
+    lv_obj_align(s_page_next_btn, LV_ALIGN_TOP_MID, 96, 342);
+    app_set_hidden(s_page_next_btn, 1);
+
+    /* Untere Launcher-Reihe 2: Lautstaerke (- / Mute+Prozent / +) */
+    s_vol_down_btn = app_make_btn(scr, "-", on_vol_btn, (void *)(intptr_t)-20);
+    lv_obj_set_size(s_vol_down_btn, 46, 34);
+    lv_obj_align(s_vol_down_btn, LV_ALIGN_TOP_MID, -80, 384);
+    lv_obj_set_ext_click_area(s_vol_down_btn, 8);
+    lv_obj_t *vd_lab = lv_obj_get_child(s_vol_down_btn, 0);
+    if (vd_lab) {
+        lv_obj_set_style_text_font(vd_lab, &lv_font_montserrat_20, 0);
+    }
+
+    s_snd_btn = app_make_btn(scr, "Ton: 60%", on_snd_btn, NULL);
+    lv_obj_set_size(s_snd_btn, 102, 34);
+    lv_obj_align(s_snd_btn, LV_ALIGN_TOP_MID, 0, 384);
     lv_obj_set_ext_click_area(s_snd_btn, 8);
     lv_obj_t *snd_lab = lv_obj_get_child(s_snd_btn, 0);
     if (snd_lab) {
         lv_obj_set_style_text_font(snd_lab, &lv_font_montserrat_14, 0);
     }
 
-    /* Seiten-Buttons (automatisch sichtbar ab >3 Apps, aussen neben Sprache/Ton) */
-    s_page_prev_btn = app_make_btn(scr, "<", on_page_btn, (void *)(intptr_t)-1);
-    lv_obj_set_size(s_page_prev_btn, 42, 36);
-    lv_obj_align(s_page_prev_btn, LV_ALIGN_TOP_MID, -144, 344);
-    app_set_hidden(s_page_prev_btn, 1);
-
-    s_page_next_btn = app_make_btn(scr, ">", on_page_btn, (void *)(intptr_t)1);
-    lv_obj_set_size(s_page_next_btn, 42, 36);
-    lv_obj_align(s_page_next_btn, LV_ALIGN_TOP_MID, 144, 344);
-    app_set_hidden(s_page_next_btn, 1);
+    s_vol_up_btn = app_make_btn(scr, "+", on_vol_btn, (void *)(intptr_t)20);
+    lv_obj_set_size(s_vol_up_btn, 46, 34);
+    lv_obj_align(s_vol_up_btn, LV_ALIGN_TOP_MID, 80, 384);
+    lv_obj_set_ext_click_area(s_vol_up_btn, 8);
+    lv_obj_t *vu_lab = lv_obj_get_child(s_vol_up_btn, 0);
+    if (vu_lab) {
+        lv_obj_set_style_text_font(vu_lab, &lv_font_montserrat_20, 0);
+    }
 
     /* Alle registrierten Apps initialisieren (starten versteckt) */
     for (int i = 0; i < APP_COUNT; i++) {

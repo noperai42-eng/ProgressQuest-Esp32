@@ -40,9 +40,9 @@ static const char *NVS_NS = "pocket_maze";
 
 #define IMU_DEADZONE_G      0.025f
 #define IMU_MAX_TILT_G      0.70f
-#define ACCEL_GAIN          1450.0f /* px/s^2 pro g */
-#define VEL_DAMPING         3.0f    /* sanfte Rollreibung */
-#define MAX_SPEED           290.0f  /* px/s */
+#define ACCEL_GAIN          1850.0f /* px/s^2 pro g */
+#define VEL_DAMPING         2.7f    /* sanfte Rollreibung */
+#define MAX_SPEED           345.0f  /* px/s */
 #define RESTITUTION         0.42f
 #define SUB_STEPS           3
 
@@ -205,9 +205,9 @@ static const MazeLevel k_levels[MAZE_LEVEL_COUNT] = {
             {138.0f, -14.0f, ITEM_POTION},
         },
         .traps = {
-            {34.0f, -148.0f, 7.0f, TRAP_SPIKE},
-            {-128.0f, 76.0f, 7.0f, TRAP_SPIKE},
-            {108.0f, 0.0f, 7.0f, TRAP_SPIKE},
+            {-34.0f, -134.0f, 6.5f, TRAP_SPIKE},
+            {-130.0f, -48.0f, 6.5f, TRAP_SPIKE},
+            {-92.0f, -32.0f, 6.0f, TRAP_SPIKE},
         },
     },
 
@@ -241,10 +241,10 @@ static const MazeLevel k_levels[MAZE_LEVEL_COUNT] = {
             {-124.0f, -68.0f, ITEM_POTION},
         },
         .traps = {
-            {142.0f, 54.0f, 8.0f, TRAP_ABYSS},
-            {-108.0f, -102.0f, 7.5f, TRAP_ABYSS},
-            {106.0f, 102.0f, 7.5f, TRAP_ABYSS},
-            {54.0f, -54.0f, 6.5f, TRAP_ABYSS},
+            {129.0f, 49.0f, 6.5f, TRAP_ABYSS},
+            {-100.0f, -95.0f, 6.5f, TRAP_ABYSS},
+            {99.0f, 96.0f, 6.5f, TRAP_ABYSS},
+            {42.0f, -42.0f, 6.0f, TRAP_ABYSS},
         },
     },
 
@@ -280,11 +280,11 @@ static const MazeLevel k_levels[MAZE_LEVEL_COUNT] = {
             {-140.0f, -44.0f, ITEM_POTION},
         },
         .traps = {
-            {104.0f, 114.0f, 6.5f, TRAP_SPIKE},
-            {-128.0f, 82.0f, 6.5f, TRAP_ABYSS},
-            {122.0f, -90.0f, 6.5f, TRAP_SPIKE},
-            {60.0f, 56.0f, 6.0f, TRAP_ABYSS},
-            {-44.0f, -18.0f, 6.0f, TRAP_SPIKE},
+            {36.0f, 136.0f, 6.0f, TRAP_SPIKE},
+            {62.0f, 126.0f, 6.0f, TRAP_ABYSS},
+            {-30.0f, -103.0f, 5.5f, TRAP_SPIKE},
+            {-54.0f, -92.0f, 5.5f, TRAP_ABYSS},
+            {-66.0f, 34.0f, 5.5f, TRAP_SPIKE},
         },
     },
 
@@ -324,12 +324,12 @@ static const MazeLevel k_levels[MAZE_LEVEL_COUNT] = {
             {74.0f, 0.0f, ITEM_POTION},
         },
         .traps = {
-            {142.0f, 56.0f, 7.5f, TRAP_ABYSS},
-            {-142.0f, -56.0f, 7.5f, TRAP_SPIKE},
-            {-102.0f, -108.0f, 6.5f, TRAP_ABYSS},
-            {104.0f, 108.0f, 6.5f, TRAP_SPIKE},
-            {0.0f, 148.0f, 6.5f, TRAP_ABYSS},
-            {-48.0f, -56.0f, 6.5f, TRAP_SPIKE},
+            {-137.0f, -34.0f, 6.0f, TRAP_ABYSS},
+            {-98.0f, -101.0f, 6.0f, TRAP_SPIKE},
+            {104.0f, 26.0f, 5.5f, TRAP_ABYSS},
+            {96.0f, 48.0f, 5.5f, TRAP_SPIKE},
+            {-68.0f, 28.0f, 5.5f, TRAP_ABYSS},
+            {-52.0f, 52.0f, 5.5f, TRAP_SPIKE},
         },
     },
 };
