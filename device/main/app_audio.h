@@ -39,3 +39,7 @@ int app_audio_toggle(void);
 int app_audio_get_volume(void);
 void app_audio_set_volume(int pct);
 int app_audio_volume_step(int delta_pct);
+
+/* Loopende Menue-Hintergrundmusik (respektiert Lautstaerke/Mute, pausiert bei Apps). */
+void app_audio_set_music(int on);
+int app_audio_is_music_active(void);

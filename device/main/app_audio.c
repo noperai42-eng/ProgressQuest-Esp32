@@ -37,6 +37,143 @@ static volatile int s_vol = AUDIO_VOL_DEF;
 static volatile int s_vol_dirty = 1;
 static int s_muted = 1;
 static uint32_t s_noise_seed = 0x13579BDFu;
+static volatile int s_bgm_wanted = 0;
+static volatile int s_bgm_reset = 0;
+static int s_bgm_step = 0;
+
+/* ============================================================================
+ * MENUE-HINTERGRUNDMUSIK: 64-Step Heavy-Metal / Dungeon-Synth (E-Moll/Phrygisch)
+ * 8 Takte x 8 Achtel (~160 BPM -> 188 ms/Step), 100% eigene Komposition
+ * ========================================================================== */
+
+#define BGM_STEP_MS     188
+#define BGM_PM          0x01u /* Palm-muted Staccato-Chug */
+#define BGM_HOLD        0x02u /* Laengerer Sustain */
+#define BGM_DRUM_MASK   0x0Cu
+#define BGM_KICK        0x04u
+#define BGM_SNARE       0x08u
+#define BGM_HAT         0x0Cu
+
+typedef struct {
+    uint16_t bass_hz;
+    uint16_t lead_hz;
+    uint8_t flags;
+} BgmStep;
+
+/* Frequenzen (gerundet, gut hoerbar auf kleinem Speaker: Bass C3..C4 + Quinte) */
+#define N_C3   131
+#define N_D3   147
+#define N_DS3  156
+#define N_E3   165
+#define N_F3   175
+#define N_FS3  185
+#define N_G3   196
+#define N_A3   220
+#define N_B3   247
+
+#define N_G4   392
+#define N_A4   440
+#define N_B4   494
+#define N_C5   523
+#define N_D5   587
+#define N_DS5  622
+#define N_E5   659
+#define N_FS5  740
+#define N_G5   784
+#define N_A5   880
+#define N_B5   988
+#define N_FS4  370
+
+static const BgmStep k_bgm_seq[] = {
+    /* Takt 1: Treibendes E3-Pedalton-Chug */
+    {N_E3, 0,     BGM_PM | BGM_KICK},
+    {N_E3, 0,     BGM_PM | BGM_HAT},
+    {N_E3, 0,     BGM_PM | BGM_SNARE},
+    {N_G3, 0,     BGM_PM | BGM_HAT},
+    {N_E3, 0,     BGM_PM | BGM_KICK},
+    {N_A3, 0,     BGM_PM | BGM_HAT},
+    {N_F3, 0,     BGM_PM | BGM_SNARE},
+    {N_B3, 0,     BGM_PM | BGM_HAT},
+    /* Takt 2: Dramatischer Lead-Einstieg (E5-D5-C5-B4) */
+    {N_E3, N_E5,  BGM_PM | BGM_KICK},
+    {N_E3, N_E5,  BGM_PM | BGM_HAT},
+    {N_E3, N_D5,  BGM_PM | BGM_SNARE},
+    {N_G3, N_D5,  BGM_PM | BGM_HAT},
+    {N_E3, N_C5,  BGM_PM | BGM_KICK},
+    {N_A3, N_C5,  BGM_PM | BGM_HAT},
+    {N_B3, N_B4,  BGM_HOLD | BGM_SNARE},
+    {N_B3, N_B4,  BGM_PM | BGM_HAT},
+
+    /* Takt 3: Epische Dungeon-Melodie I (E3 -> C3) */
+    {N_E3, N_E5,  BGM_PM | BGM_KICK},
+    {N_E3, N_B4,  BGM_PM | BGM_HAT},
+    {N_E3, N_C5,  BGM_PM | BGM_SNARE},
+    {N_E3, N_D5,  BGM_PM | BGM_HAT},
+    {N_C3, N_C5,  BGM_PM | BGM_KICK},
+    {N_C3, N_B4,  BGM_PM | BGM_HAT},
+    {N_C3, N_A4,  BGM_PM | BGM_SNARE},
+    {N_C3, N_G4,  BGM_PM | BGM_HAT},
+    /* Takt 4: Epische Dungeon-Melodie II (D3 -> E3) */
+    {N_D3, N_A4,  BGM_PM | BGM_KICK},
+    {N_D3, N_B4,  BGM_PM | BGM_HAT},
+    {N_D3, N_C5,  BGM_PM | BGM_SNARE},
+    {N_D3, N_A4,  BGM_PM | BGM_HAT},
+    {N_E3, N_B4,  BGM_HOLD | BGM_KICK},
+    {N_E3, N_B4,  BGM_HOLD | BGM_HAT},
+    {N_E3, N_B4,  BGM_PM | BGM_SNARE},
+    {N_E3, 0,     BGM_PM | BGM_HAT},
+
+    /* Takt 5: Harmonisch-Moll-Steigerung I (C3 -> D3) */
+    {N_C3, N_E5,  BGM_PM | BGM_KICK},
+    {N_C3, N_G5,  BGM_PM | BGM_HAT},
+    {N_C3, N_FS5, BGM_PM | BGM_SNARE},
+    {N_C3, N_E5,  BGM_PM | BGM_HAT},
+    {N_D3, N_D5,  BGM_PM | BGM_KICK},
+    {N_D3, N_FS5, BGM_PM | BGM_HAT},
+    {N_D3, N_E5,  BGM_PM | BGM_SNARE},
+    {N_D3, N_D5,  BGM_PM | BGM_HAT},
+    /* Takt 6: Harmonisch-Moll-Steigerung II (B3 -> D#3 / F#3) */
+    {N_B3, N_B4,  BGM_PM | BGM_KICK},
+    {N_B3, N_DS5, BGM_PM | BGM_HAT},
+    {N_B3, N_FS5, BGM_PM | BGM_SNARE},
+    {N_B3, N_B5,  BGM_PM | BGM_HAT},
+    {N_DS3, N_A5, BGM_PM | BGM_KICK},
+    {N_DS3, N_G5, BGM_PM | BGM_HAT},
+    {N_FS3, N_FS5, BGM_HOLD | BGM_SNARE},
+    {N_FS3, N_DS5, BGM_PM | BGM_HAT},
+
+    /* Takt 7: Galopp-Hoehepunkt (E3 -> A3) */
+    {N_E3, N_E5,  BGM_PM | BGM_KICK},
+    {N_E3, N_E5,  BGM_PM | BGM_KICK},
+    {N_E3, N_G5,  BGM_PM | BGM_SNARE},
+    {N_E3, N_FS5, BGM_PM | BGM_HAT},
+    {N_A3, N_E5,  BGM_PM | BGM_KICK},
+    {N_A3, N_D5,  BGM_PM | BGM_HAT},
+    {N_A3, N_C5,  BGM_PM | BGM_SNARE},
+    {N_A3, N_B4,  BGM_PM | BGM_HAT},
+    /* Takt 8: Phrygischer Turnaround (F3 -> B3 / D#3) */
+    {N_F3, N_C5,  BGM_PM | BGM_KICK},
+    {N_F3, N_B4,  BGM_PM | BGM_HAT},
+    {N_F3, N_A4,  BGM_PM | BGM_SNARE},
+    {N_F3, N_G4,  BGM_PM | BGM_HAT},
+    {N_B3, N_FS4, BGM_PM | BGM_KICK},
+    {N_DS3, N_DS5, BGM_PM | BGM_KICK},
+    {N_E3, N_E5,  BGM_HOLD | BGM_SNARE},
+    {N_B3, 0,     BGM_PM | BGM_HAT},
+};
+
+#define BGM_LEN ((int)(sizeof(k_bgm_seq) / sizeof(k_bgm_seq[0])))
+
+static float s_bgm_g1_ph = 0.0f;
+static float s_bgm_g2_ph = 0.0f;
+static float s_bgm_lead_ph = 0.0f;
+
+static void audio_wake(void) {
+    if (s_q) {
+        AppSfx nop = APP_SFX_NONE;
+        (void)xQueueSend(s_q, &nop, 0);
+    }
+}
 
 static int vol_to_hw(int pct) {
     if (pct <= 0) {
@@ -46,6 +183,20 @@ static int vol_to_hw(int pct) {
         pct = 100;
     }
     return 36 + (pct * 62) / 100;
+}
+
+static void apply_vol_and_unmute(void) {
+    if (!s_spk) {
+        return;
+    }
+    if (s_vol_dirty) {
+        s_vol_dirty = 0;
+        (void)esp_codec_dev_set_out_vol(s_spk, vol_to_hw(s_vol));
+    }
+    if (s_muted) {
+        (void)esp_codec_dev_set_out_mute(s_spk, false);
+        s_muted = 0;
+    }
 }
 
 static void save_audio_nvs(void) {
@@ -287,23 +438,174 @@ static void render_sfx(AppSfx sfx) {
     write_silence_ms(16);
 }
 
+static void render_bgm_step(int step_idx) {
+    if (!s_spk || step_idx < 0 || step_idx >= BGM_LEN) {
+        return;
+    }
+    const BgmStep *st = &k_bgm_seq[step_idx];
+    const int total = (AUDIO_SR * BGM_STEP_MS) / 1000;
+    const int attack = (AUDIO_SR * 3) / 1000;
+    const int pm = (st->flags & BGM_PM) ? 1 : 0;
+    const int hold = (st->flags & BGM_HOLD) ? 1 : 0;
+    const uint8_t drum = (uint8_t)(st->flags & BGM_DRUM_MASK);
+
+    const float f_root = (float)st->bass_hz;
+    const float f_fifth = f_root * 1.4983f; /* Quinte fuer Power-Chord */
+    const float f_lead = (float)st->lead_hz;
+    const int gate_end = pm ? ((total * 62) / 100) : (hold ? total : ((total * 92) / 100));
+
+    const int kick_len = (AUDIO_SR * 35) / 1000;
+    const int snare_len = (AUDIO_SR * 30) / 1000;
+    const int hat_len = (AUDIO_SR * 12) / 1000;
+    float drum_ph = 0.0f;
+
+    int16_t buf[AUDIO_CHUNK];
+    int done = 0;
+
+    while (done < total) {
+        if (s_vol_dirty) {
+            s_vol_dirty = 0;
+            (void)esp_codec_dev_set_out_vol(s_spk, vol_to_hw(s_vol));
+        }
+
+        int abort_now = (!s_bgm_wanted || !s_enabled || s_vol <= 0 ||
+                         (s_q && uxQueueMessagesWaiting(s_q) > 0)) ? 1 : 0;
+        int n = total - done;
+        if (n > AUDIO_CHUNK) {
+            n = AUDIO_CHUNK;
+        }
+
+        for (int i = 0; i < n; i++) {
+            int idx = done + i;
+            float t = (float)idx / (float)total;
+
+            /* Voice 1: Verzerrter Power-Chord (Saw/Square-Mix + Quinte + Soft-Clip) */
+            float g = 0.0f;
+            if (f_root > 0.0f && idx < gate_end) {
+                s_bgm_g1_ph += AUDIO_TWO_PI * f_root / (float)AUDIO_SR;
+                if (s_bgm_g1_ph >= AUDIO_TWO_PI) {
+                    s_bgm_g1_ph -= AUDIO_TWO_PI;
+                }
+                s_bgm_g2_ph += AUDIO_TWO_PI * f_fifth / (float)AUDIO_SR;
+                if (s_bgm_g2_ph >= AUDIO_TWO_PI) {
+                    s_bgm_g2_ph -= AUDIO_TWO_PI;
+                }
+                float saw1 = (s_bgm_g1_ph / 3.14159265f) - 1.0f;
+                float sq1 = (s_bgm_g1_ph < 3.14159265f) ? 1.0f : -1.0f;
+                float sq2 = (s_bgm_g2_ph < 3.14159265f) ? 1.0f : -1.0f;
+                float raw = (0.48f * saw1 + 0.52f * sq1) * 0.72f + sq2 * 0.36f;
+                /* Warmes Overdrive / Soft-Clip */
+                float drv = raw * 1.9f;
+                float dist = drv / (1.0f + 0.7f * fabsf(drv));
+
+                float g_env = pm ? expf(-4.6f * t) : (hold ? expf(-1.1f * t) : expf(-2.0f * t));
+                if (idx < attack) {
+                    g_env *= (float)idx / (float)attack;
+                }
+                int g_rel = gate_end - idx;
+                if (g_rel < attack) {
+                    g_env *= (float)g_rel / (float)attack;
+                }
+                g = dist * g_env * 0.62f;
+            }
+
+            /* Voice 2: Dungeon-Synth Lead (25% Puls / Warm-Square) */
+            float lead = 0.0f;
+            if (f_lead > 0.0f) {
+                s_bgm_lead_ph += AUDIO_TWO_PI * f_lead / (float)AUDIO_SR;
+                if (s_bgm_lead_ph >= AUDIO_TWO_PI) {
+                    s_bgm_lead_ph -= AUDIO_TWO_PI;
+                }
+                float pulse = (s_bgm_lead_ph < (AUDIO_TWO_PI * 0.25f)) ? 1.0f : -0.65f;
+                float l_sig = 0.60f * pulse + 0.40f * sinf(s_bgm_lead_ph);
+                float l_env = hold ? expf(-0.9f * t) : expf(-1.7f * t);
+                if (idx < attack) {
+                    l_env *= (float)idx / (float)attack;
+                }
+                int l_rel = total - idx;
+                if (l_rel < attack * 2) {
+                    l_env *= (float)l_rel / (float)(attack * 2);
+                }
+                lead = l_sig * l_env * 0.46f;
+            }
+
+            /* Voice 3: Schlagzeug (Kick / Snare / Hi-Hat) */
+            float dr = 0.0f;
+            if (drum == BGM_KICK && idx < kick_len) {
+                float dt = (float)idx / (float)kick_len;
+                float kf = 180.0f - 115.0f * dt;
+                drum_ph += AUDIO_TWO_PI * kf / (float)AUDIO_SR;
+                if (drum_ph >= AUDIO_TWO_PI) {
+                    drum_ph -= AUDIO_TWO_PI;
+                }
+                dr = sinf(drum_ph) * expf(-4.5f * dt) * 0.58f;
+            } else if (drum == BGM_SNARE && idx < snare_len) {
+                float dt = (float)idx / (float)snare_len;
+                drum_ph += AUDIO_TWO_PI * 210.0f / (float)AUDIO_SR;
+                if (drum_ph >= AUDIO_TWO_PI) {
+                    drum_ph -= AUDIO_TWO_PI;
+                }
+                dr = (0.72f * next_noise() + 0.28f * sinf(drum_ph)) * expf(-5.2f * dt) * 0.36f;
+            } else if (drum == BGM_HAT && idx < hat_len) {
+                float dt = (float)idx / (float)hat_len;
+                dr = next_noise() * expf(-7.0f * dt) * 0.16f;
+            }
+
+            float mix = (g + lead + dr) * 0.34f * 26000.0f;
+            if (abort_now) {
+                /* Linearer Fade-out ueber aktuellen Chunk, um Knacken zu vermeiden */
+                mix *= (float)(n - 1 - i) / (float)n;
+            }
+            if (mix > 30000.0f) {
+                mix = 30000.0f;
+            } else if (mix < -30000.0f) {
+                mix = -30000.0f;
+            }
+            buf[i] = (int16_t)mix;
+        }
+
+        (void)esp_codec_dev_write(s_spk, buf, n * (int)sizeof(int16_t));
+        done += n;
+
+        if (abort_now) {
+            if (!s_bgm_wanted || !s_enabled || s_vol <= 0) {
+                write_silence_ms(12);
+            }
+            return;
+        }
+    }
+}
+
 static void audio_task(void *arg) {
     (void)arg;
     for (;;) {
+        if (s_bgm_wanted && s_enabled && s_vol > 0 && s_spk) {
+            AppSfx sfx = APP_SFX_NONE;
+            if (xQueueReceive(s_q, &sfx, 0) == pdTRUE) {
+                if (sfx == APP_SFX_NONE) {
+                    continue;
+                }
+                apply_vol_and_unmute();
+                render_sfx(sfx);
+                continue;
+            }
+            if (s_bgm_reset) {
+                s_bgm_reset = 0;
+                s_bgm_step = 0;
+            }
+            apply_vol_and_unmute();
+            render_bgm_step(s_bgm_step);
+            s_bgm_step = (s_bgm_step + 1) % BGM_LEN;
+            continue;
+        }
+
         AppSfx sfx = APP_SFX_NONE;
-        TickType_t wait = s_muted ? portMAX_DELAY : pdMS_TO_TICKS(80);
+        TickType_t wait = s_muted ? portMAX_DELAY : pdMS_TO_TICKS(60);
         if (xQueueReceive(s_q, &sfx, wait) == pdTRUE) {
             if (!s_enabled || s_vol <= 0 || !s_spk || sfx == APP_SFX_NONE) {
                 continue;
             }
-            if (s_vol_dirty) {
-                s_vol_dirty = 0;
-                (void)esp_codec_dev_set_out_vol(s_spk, vol_to_hw(s_vol));
-            }
-            if (s_muted) {
-                (void)esp_codec_dev_set_out_mute(s_spk, false);
-                s_muted = 0;
-            }
+            apply_vol_and_unmute();
             render_sfx(sfx);
         } else if (!s_muted && s_spk) {
             /* Im Leerlauf muten, damit der Verstaerker nicht rauscht */
@@ -375,6 +677,9 @@ void app_audio_set_enabled(int on) {
         s_vol_dirty = 1;
     }
     save_audio_nvs();
+    if (s_enabled && s_vol > 0) {
+        audio_wake();
+    }
     ESP_LOGI(TAG, "Ton %s (Vol %d%%)", s_enabled ? "AN" : "AUS", s_vol);
 }
 
@@ -400,6 +705,9 @@ void app_audio_set_volume(int pct) {
     s_vol_dirty = 1;
     s_enabled = (pct > 0) ? 1 : 0;
     save_audio_nvs();
+    if (s_enabled && s_vol > 0) {
+        audio_wake();
+    }
     ESP_LOGI(TAG, "Lautstaerke gesetzt: %d%% (Ton=%s)", s_vol, s_enabled ? "AN" : "AUS");
 }
 
@@ -427,4 +735,19 @@ int app_audio_volume_step(int delta_pct) {
         app_audio_play(APP_SFX_CLICK);
     }
     return next;
+}
+
+void app_audio_set_music(int on) {
+    int want = on ? 1 : 0;
+    if (want && !s_bgm_wanted) {
+        s_bgm_reset = 1;
+        s_bgm_wanted = 1;
+        audio_wake();
+    } else if (!want) {
+        s_bgm_wanted = 0;
+    }
+}
+
+int app_audio_is_music_active(void) {
+    return (s_bgm_wanted && s_enabled && s_vol > 0) ? 1 : 0;
 }
