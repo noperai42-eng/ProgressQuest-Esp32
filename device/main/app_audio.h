@@ -22,7 +22,12 @@ typedef enum {
     APP_SFX_LOCK_BREAK,
     APP_SFX_LOCK_OPEN,
     APP_SFX_KAISER_FANFARE,
-    APP_SFX_KAISER_BAD
+    APP_SFX_KAISER_BAD,
+    APP_SFX_PUCK_HIT,
+    APP_SFX_PUCK_GOAL,
+    APP_SFX_SWORD_CLANG,
+    APP_SFX_GOBLIN_BUILD,
+    APP_SFX_GOBLIN_SAVE
 } AppSfx;
 
 /* Initialisiert NVS-Tonstatus, ES8311-Codec (I2S) und den FreeRTOS-Audio-Task. */
@@ -43,3 +48,6 @@ int app_audio_volume_step(int delta_pct);
 /* Loopende Menue-Hintergrundmusik (respektiert Lautstaerke/Mute, pausiert bei Apps). */
 void app_audio_set_music(int on);
 int app_audio_is_music_active(void);
+
+/* Musik-Pegel relativ zur Nutzerlautstaerke (0..100 %, z. B. 28 beim Dimmen). */
+void app_audio_set_music_duck(int pct);

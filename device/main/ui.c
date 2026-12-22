@@ -9,12 +9,15 @@
 #include "driver/gpio.h"
 #include "dungeon_app.h"
 #include "esp_log.h"
+#include "insult_duel_app.h"
 #include "kaiser_app.h"
+#include "lemmings_app.h"
 #include "lockpick_app.h"
 #include "lvgl.h"
 #include "magic8_app.h"
 #include "maze_app.h"
 #include "pmic_axp2101.h"
+#include "shufflepuck_app.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -29,6 +32,9 @@ static const AppDesc *const k_apps[] = {
     &k_maze_app,
     &k_lockpick_app,
     &k_kaiser_app,
+    &k_shufflepuck_app,
+    &k_insult_duel_app,
+    &k_lemmings_app,
 };
 
 #define APP_COUNT ((int)(sizeof(k_apps) / sizeof(k_apps[0])))
@@ -305,10 +311,12 @@ static void screen_set_state(ScreenPwrState next) {
                 app_audio_set_music(1);
             }
         }
+        app_audio_set_music_duck(100);
         ESP_LOGI(TAG, "Display: ON (%d%%)", BRIGHTNESS_ACTIVE);
     } else if (next == PWR_DIM) {
         app_set_hidden(s_wake_overlay, 1);
         (void)bsp_display_brightness_set(BRIGHTNESS_DIM);
+        app_audio_set_music_duck(28);
         ESP_LOGI(TAG, "Display: DIM (%d%%)", BRIGHTNESS_DIM);
     } else {
         app_audio_set_music(0);
@@ -475,7 +483,7 @@ static void render_launcher(void) {
         position_carousel_cards();
 
         /* Seiten-Indikator-Punkte neu positionieren und faerben */
-        int step_dot = 18;
+        int step_dot = (APP_COUNT > 7) ? 16 : 18;
         int total_w = (APP_COUNT - 1) * step_dot + 18;
         int start_x = -total_w / 2 + 9;
         for (int i = 0; i < APP_COUNT; i++) {
@@ -854,9 +862,9 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
             lv_obj_align(hl, LV_ALIGN_BOTTOM_MID, 0, -12);
             s_card_hint_lab[i] = hl;
         } else {
-            lv_obj_set_style_bg_color(c, lv_color_make(16, 13, 20), 0);
-            lv_obj_set_style_bg_opa(c, LV_OPA_70, 0);
-            lv_obj_set_style_border_color(c, lv_color_make(96, 80, 54), 0);
+            lv_obj_set_style_bg_color(c, lv_color_make(14, 11, 18), 0);
+            lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
+            lv_obj_set_style_border_color(c, lv_color_make(84, 70, 48), 0);
             lv_obj_set_style_border_width(c, 1, 0);
 
             s_card_idx_lab[i] = NULL;

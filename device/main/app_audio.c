@@ -40,6 +40,12 @@ static uint32_t s_noise_seed = 0x13579BDFu;
 static volatile int s_bgm_wanted = 0;
 static volatile int s_bgm_reset = 0;
 static int s_bgm_step = 0;
+static volatile float s_bgm_target_duck = 1.0f;
+static float s_bgm_duck = 0.0f;
+static volatile int s_click_trigger = 0;
+static int s_click_samples_left = 0;
+static int s_click_total_samples = 1;
+static float s_click_ph = 0.0f;
 
 /* ============================================================================
  * MENUE-HINTERGRUNDMUSIK: 64-Step Heavy-Metal / Dungeon-Synth (E-Moll/Phrygisch)
@@ -432,6 +438,33 @@ static void render_sfx(AppSfx sfx) {
         synth_tone(110.0f, 78.0f, 120, 0.38f, WAVE_NOISE, 4.2f);
         break;
 
+    case APP_SFX_PUCK_HIT:
+        synth_tone(740.0f, 310.0f, 22, 0.42f, WAVE_NOISE, 7.5f);
+        synth_tone(520.0f, 380.0f, 18, 0.34f, WAVE_TRI, 6.5f);
+        break;
+
+    case APP_SFX_PUCK_GOAL:
+        synth_tone(523.25f, 523.25f, 70, 0.42f, WAVE_WARM_SQ, 2.2f);
+        synth_tone(659.25f, 659.25f, 75, 0.46f, WAVE_WARM_SQ, 2.0f);
+        synth_tone(1046.50f, 1046.50f, 180, 0.50f, WAVE_BELL, 3.0f);
+        break;
+
+    case APP_SFX_SWORD_CLANG:
+        synth_tone(1680.0f, 1120.0f, 60, 0.44f, WAVE_BELL, 4.5f);
+        synth_tone(2240.0f, 1500.0f, 70, 0.36f, WAVE_BELL, 4.8f);
+        synth_tone(920.0f, 480.0f, 35, 0.24f, WAVE_NOISE, 6.5f);
+        break;
+
+    case APP_SFX_GOBLIN_BUILD:
+        synth_tone(420.0f, 260.0f, 24, 0.36f, WAVE_TRI, 6.5f);
+        synth_tone(320.0f, 190.0f, 20, 0.28f, WAVE_NOISE, 7.0f);
+        break;
+
+    case APP_SFX_GOBLIN_SAVE:
+        synth_tone(783.99f, 783.99f, 55, 0.38f, WAVE_BELL, 3.4f);
+        synth_tone(1174.66f, 1174.66f, 120, 0.44f, WAVE_BELL, 3.2f);
+        break;
+
     default:
         break;
     }
@@ -551,7 +584,34 @@ static void render_bgm_step(int step_idx) {
                 dr = next_noise() * expf(-7.0f * dt) * 0.16f;
             }
 
-            float mix = (g + lead + dr) * 0.34f * 26000.0f;
+            /* Sanftes Ducking-Ramp (Dim/Sleep/Wake ohne Knacken) */
+            s_bgm_duck += (s_bgm_target_duck - s_bgm_duck) * 0.0018f;
+
+            float mix = (g + lead + dr) * s_bgm_duck * 0.34f * 26000.0f;
+
+            /* Unterbrechungsfreies Overlay-Click-Mixing beim Swipen/Tippen */
+            if (s_click_trigger) {
+                s_click_trigger = 0;
+                s_click_total_samples = (AUDIO_SR * 20) / 1000;
+                s_click_samples_left = s_click_total_samples;
+                s_click_ph = 0.0f;
+            }
+            if (s_click_samples_left > 0) {
+                int cidx = s_click_total_samples - s_click_samples_left;
+                float ct = (float)cidx / (float)s_click_total_samples;
+                float cf = 920.0f - 300.0f * ct;
+                s_click_ph += AUDIO_TWO_PI * cf / (float)AUDIO_SR;
+                if (s_click_ph >= AUDIO_TWO_PI) {
+                    s_click_ph -= AUDIO_TWO_PI;
+                }
+                float cenv = expf(-5.5f * ct);
+                if (cidx < attack) {
+                    cenv *= (float)cidx / (float)attack;
+                }
+                mix += sinf(s_click_ph) * cenv * 0.28f * 26000.0f;
+                s_click_samples_left--;
+            }
+
             if (abort_now) {
                 /* Linearer Fade-out ueber aktuellen Chunk, um Knacken zu vermeiden */
                 mix *= (float)(n - 1 - i) / (float)n;
@@ -653,7 +713,7 @@ void app_audio_init(void) {
 
     s_q = xQueueCreate(8, sizeof(AppSfx));
     if (s_q) {
-        xTaskCreate(audio_task, "app_sfx", 4096, NULL, 3, NULL);
+        xTaskCreatePinnedToCore(audio_task, "app_sfx", 4096, NULL, 6, NULL, 1);
     }
     ESP_LOGI(TAG, "Audio bereit (ES8311 @ %d Hz, Vol %d%%, Ton=%s)",
              AUDIO_SR, s_vol, s_enabled ? "AN" : "AUS");
@@ -661,6 +721,10 @@ void app_audio_init(void) {
 
 void app_audio_play(AppSfx sfx) {
     if (!s_enabled || s_vol <= 0 || !s_q || !s_spk || sfx == APP_SFX_NONE) {
+        return;
+    }
+    if (sfx == APP_SFX_CLICK && s_bgm_wanted) {
+        s_click_trigger = 1;
         return;
     }
     (void)xQueueSend(s_q, &sfx, 0);
@@ -740,6 +804,7 @@ int app_audio_volume_step(int delta_pct) {
 void app_audio_set_music(int on) {
     int want = on ? 1 : 0;
     if (want && !s_bgm_wanted) {
+        s_bgm_duck = 0.0f;
         s_bgm_reset = 1;
         s_bgm_wanted = 1;
         audio_wake();
@@ -750,4 +815,13 @@ void app_audio_set_music(int on) {
 
 int app_audio_is_music_active(void) {
     return (s_bgm_wanted && s_enabled && s_vol > 0) ? 1 : 0;
+}
+
+void app_audio_set_music_duck(int pct) {
+    if (pct < 0) {
+        pct = 0;
+    } else if (pct > 100) {
+        pct = 100;
+    }
+    s_bgm_target_duck = (float)pct / 100.0f;
 }

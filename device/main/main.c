@@ -486,6 +486,7 @@ void app_main(void) {
     int64_t last_save = 0;
     int s_was_hatched = loaded;
     int64_t last_sim = esp_timer_get_time();
+    int pwr_poll_div = 0;
     while (1) {
         tami_cmd_t c;
         while (xQueueReceive(s_cmds, &c, 0) == pdTRUE) {
@@ -499,8 +500,9 @@ void app_main(void) {
 
         {
             int boot = gpio_get_level(GPIO_NUM_0) == 0;
-            int pwr = 0;
-            if (s_ioexp) {
+            int pwr = s_pwr_down;
+            pwr_poll_div++;
+            if (s_ioexp && (pwr_poll_div & 1) == 0) {
                 uint32_t lvl = 0;
                 if (esp_io_expander_get_level(s_ioexp, IO_EXPANDER_PIN_NUM_4, &lvl) == ESP_OK) {
                     pwr = (lvl & IO_EXPANDER_PIN_NUM_4) != 0;
@@ -555,7 +557,7 @@ void app_main(void) {
         if (tami_ui_menu_open()) {
             ui_every_us = 400000; /* menus: rewrite sheet/log in place, no fight pose */
         }
-        if (now - last_ui >= ui_every_us) {
+        if ((tami_ui_hatched() || s_have_rep) && (now - last_ui >= ui_every_us)) {
             flush_ui();
             last_ui = now;
         }
@@ -563,7 +565,7 @@ void app_main(void) {
             persist_now();
             last_save = now;
         }
-        if (rate > 1 && now - last_status > 2000000) {
+        if (tami_ui_hatched() && rate > 1 && now - last_status > 2000000) {
             print_status(rate);
             last_status = now;
         }
