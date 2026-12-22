@@ -38,11 +38,11 @@ static const char *NVS_NS = "pocket_maze";
 #define MAZE_MAX_TRAPS      6
 #define MAZE_MAX_HEARTS     3
 
-#define IMU_DEADZONE_G      0.045f
-#define IMU_MAX_TILT_G      0.75f
-#define ACCEL_GAIN          540.0f /* px/s^2 pro g */
-#define VEL_DAMPING         2.6f   /* sanfte Rollreibung */
-#define MAX_SPEED           235.0f /* px/s */
+#define IMU_DEADZONE_G      0.025f
+#define IMU_MAX_TILT_G      0.70f
+#define ACCEL_GAIN          1450.0f /* px/s^2 pro g */
+#define VEL_DAMPING         3.0f    /* sanfte Rollreibung */
+#define MAX_SPEED           290.0f  /* px/s */
 #define RESTITUTION         0.42f
 #define SUB_STEPS           3
 
@@ -356,17 +356,26 @@ static uint8_t s_item_taken[MAZE_MAX_ITEMS];
 static float s_bx = 0.0f, s_by = 0.0f;
 static float s_vx = 0.0f, s_vy = 0.0f;
 static float s_fx = 0.0f, s_fy = 0.0f; /* Tiefpass-IMU */
+static float s_zero_x = 0.0f, s_zero_y = 0.0f; /* Nullpunkt-Kalibrierung */
 static float s_grace_s = 0.0f;
 static float s_flash_s = 0.0f;
 static int s_flash_kind = 0; /* 1=Gold, 2=Heilung, 3=Schaden */
 static float s_pulse_t = 0.0f;
+
+/* Render-Cache gegen unnoetige Dirty-Rects */
+static int s_last_ball_px = -9999;
+static int s_last_ball_py = -9999;
+static int s_last_ball_mode = -1;
+static int s_last_ball_hide = -1;
+static uint32_t s_last_hud_sec = UINT32_MAX;
+static int s_portal_div = 0;
+static int s_last_portal_opa = -1;
 
 /* Zeiten */
 static uint32_t s_run_elapsed_ms = 0;
 static uint32_t s_last_tick_ms = 0;
 static uint32_t s_last_bump_ms = 0;
 static uint32_t s_last_act_ms = 0;
-static int s_hud_div = 0;
 
 /* Prozedurale Arena (PSRAM RGB565) */
 static uint16_t *s_arena_buf = NULL;
@@ -385,6 +394,7 @@ static lv_obj_t *s_portal_outer;
 static lv_obj_t *s_portal_inner;
 static lv_obj_t *s_trap_obj[MAZE_MAX_TRAPS];
 static lv_obj_t *s_item_obj[MAZE_MAX_ITEMS];
+static lv_obj_t *s_ball_wrap;
 static lv_obj_t *s_ball_shadow;
 static lv_obj_t *s_ball_glow;
 static lv_obj_t *s_ball;
@@ -395,6 +405,7 @@ static lv_obj_t *s_overlay_title;
 static lv_obj_t *s_overlay_body;
 
 /* Touch-Buttons auf Root-Screen (nur LV_EVENT_PRESSED) */
+static lv_obj_t *s_zero_btn;
 static lv_obj_t *s_reset_btn;
 static lv_obj_t *s_overlay_btn;
 
@@ -497,32 +508,86 @@ static float dist_to_segment(float px, float py, float ax, float ay, float bx, f
     return sqrtf(dx * dx + dy * dy);
 }
 
-/* Liefert Abstand zum naechsten Wandpunkt (<= 0 nicht verwendet; <= WALL_HALF = Stein)
+/* Vorberechnete Level-Geometrie fuer schnellen Pixel-Renderer */
+typedef struct {
+    float r;
+    float a0_deg;
+    float sweep_deg;
+    float x0, y0;
+    float x1, y1;
+} PrecompArc;
+
+typedef struct {
+    float ax, ay, bx, by;
+    float abx, aby, inv_len2;
+} PrecompWall;
+
+typedef struct {
+    uint8_t arc_n;
+    uint8_t wall_n;
+    uint8_t pillar_n;
+    PrecompArc arcs[MAZE_MAX_ARCS];
+    PrecompWall walls[MAZE_MAX_WALLS];
+    MazePillar pillars[MAZE_MAX_PILLARS];
+} PrecompGeom;
+
+static void build_precomp_geom(const MazeLevel *lv, PrecompGeom *g) {
+    g->arc_n = lv->arc_n;
+    for (int i = 0; i < lv->arc_n; i++) {
+        const MazeArc *a = &lv->arcs[i];
+        float r0 = a->a0_deg * DEG_TO_RAD;
+        float r1 = (a->a0_deg + a->sweep_deg) * DEG_TO_RAD;
+        g->arcs[i].r = a->r;
+        g->arcs[i].a0_deg = a->a0_deg;
+        g->arcs[i].sweep_deg = a->sweep_deg;
+        g->arcs[i].x0 = a->r * cosf(r0);
+        g->arcs[i].y0 = a->r * sinf(r0);
+        g->arcs[i].x1 = a->r * cosf(r1);
+        g->arcs[i].y1 = a->r * sinf(r1);
+    }
+    g->wall_n = lv->wall_n;
+    for (int i = 0; i < lv->wall_n; i++) {
+        const MazeWall *w = &lv->walls[i];
+        float rad = w->deg * DEG_TO_RAD;
+        float cs = cosf(rad);
+        float sn = sinf(rad);
+        float ax = w->r0 * cs, ay = w->r0 * sn;
+        float bx = w->r1 * cs, by = w->r1 * sn;
+        float abx = bx - ax, aby = by - ay;
+        float len2 = abx * abx + aby * aby;
+        g->walls[i].ax = ax;
+        g->walls[i].ay = ay;
+        g->walls[i].bx = bx;
+        g->walls[i].by = by;
+        g->walls[i].abx = abx;
+        g->walls[i].aby = aby;
+        g->walls[i].inv_len2 = (len2 > 1e-6f) ? (1.0f / len2) : 0.0f;
+    }
+    g->pillar_n = lv->pillar_n;
+    for (int i = 0; i < lv->pillar_n; i++) {
+        g->pillars[i] = lv->pillars[i];
+    }
+}
+
+/* Liefert Abstand zum naechsten Wandpunkt (<= WALL_HALF = Stein)
  * und optional ob es eine Torpfosten-Endkappe ist. */
-static float sample_wall_dist(const MazeLevel *lv, float px, float py, int *is_cap) {
+static float sample_wall_dist_fast(const PrecompGeom *g, float px, float py,
+                                   float r, float ang, int *is_cap) {
     float best = 1e9f;
     int cap_hit = 0;
 
-    float r = sqrtf(px * px + py * py);
-    float ang = norm_deg(atan2f(py, px) * RAD_TO_DEG);
-
-    /* Baeume/Bogenwaende */
-    for (int i = 0; i < lv->arc_n; i++) {
-        const MazeArc *a = &lv->arcs[i];
+    for (int i = 0; i < g->arc_n; i++) {
+        const PrecompArc *a = &g->arcs[i];
         float d;
         int cap = 0;
         if (angle_in_arc(ang, a->a0_deg, a->sweep_deg)) {
             d = fabsf(r - a->r);
         } else {
-            float a0 = a->a0_deg * DEG_TO_RAD;
-            float a1 = (a->a0_deg + a->sweep_deg) * DEG_TO_RAD;
-            float dx0 = px - a->r * cosf(a0);
-            float dy0 = py - a->r * sinf(a0);
-            float dx1 = px - a->r * cosf(a1);
-            float dy1 = py - a->r * sinf(a1);
-            float d0 = sqrtf(dx0 * dx0 + dy0 * dy0);
-            float d1 = sqrtf(dx1 * dx1 + dy1 * dy1);
-            d = (d0 < d1) ? d0 : d1;
+            float dx0 = px - a->x0, dy0 = py - a->y0;
+            float dx1 = px - a->x1, dy1 = py - a->y1;
+            float d0 = dx0 * dx0 + dy0 * dy0;
+            float d1 = dx1 * dx1 + dy1 * dy1;
+            d = sqrtf((d0 < d1) ? d0 : d1);
             cap = 1;
         }
         if (d < best) {
@@ -531,22 +596,25 @@ static float sample_wall_dist(const MazeLevel *lv, float px, float py, int *is_c
         }
     }
 
-    /* Radiale Waende */
-    for (int i = 0; i < lv->wall_n; i++) {
-        const MazeWall *w = &lv->walls[i];
-        float rad = w->deg * DEG_TO_RAD;
-        float cs = cosf(rad);
-        float sn = sinf(rad);
-        float d = dist_to_segment(px, py, w->r0 * cs, w->r0 * sn, w->r1 * cs, w->r1 * sn, NULL, NULL);
+    for (int i = 0; i < g->wall_n; i++) {
+        const PrecompWall *w = &g->walls[i];
+        float t = ((px - w->ax) * w->abx + (py - w->ay) * w->aby) * w->inv_len2;
+        if (t < 0.0f) {
+            t = 0.0f;
+        } else if (t > 1.0f) {
+            t = 1.0f;
+        }
+        float dx = px - (w->ax + w->abx * t);
+        float dy = py - (w->ay + w->aby * t);
+        float d = sqrtf(dx * dx + dy * dy);
         if (d < best) {
             best = d;
             cap_hit = 0;
         }
     }
 
-    /* Steinsaeulen (Abstand minus Zusatzradius auf WALL_HALF normiert) */
-    for (int i = 0; i < lv->pillar_n; i++) {
-        const MazePillar *p = &lv->pillars[i];
+    for (int i = 0; i < g->pillar_n; i++) {
+        const MazePillar *p = &g->pillars[i];
         float dx = px - p->x;
         float dy = py - p->y;
         float d = sqrtf(dx * dx + dy * dy) - (p->r - WALL_HALF);
@@ -608,6 +676,8 @@ static void render_level_bg(const MazeLevel *lv) {
 
     const uint16_t col_black = rgb565(12, 10, 16);
     const uint16_t col_rim = rgb565(132, 108, 66);
+    PrecompGeom geom;
+    build_precomp_geom(lv, &geom);
 
     for (int y = 0; y < MAZE_IMG_SIZE; y++) {
         float py = (float)y - MAZE_HALF + 0.5f;
@@ -632,8 +702,9 @@ static void render_level_bg(const MazeLevel *lv) {
                 continue;
             }
 
+            float ang = norm_deg(atan2f(py, px) * RAD_TO_DEG);
             int is_cap = 0;
-            float d_wall = sample_wall_dist(lv, px, py, &is_cap);
+            float d_wall = sample_wall_dist_fast(&geom, px, py, r, ang, &is_cap);
             if (d_wall <= WALL_HALF) {
                 row[x] = stone_shade(x, y, px, py, d_wall, is_cap);
                 continue;
@@ -657,8 +728,7 @@ static void render_level_bg(const MazeLevel *lv) {
                 fb += 4;
             }
             if (r > 130.0f && r < 146.0f) {
-                float ad = norm_deg(atan2f(py, px) * RAD_TO_DEG);
-                float mod = fmodf(ad + 22.5f, 45.0f) - 22.5f;
+                float mod = fmodf(ang + 22.5f, 45.0f) - 22.5f;
                 if (fabsf(mod) < 1.1f) {
                     fr += 18;
                     fg += 13;
@@ -666,12 +736,17 @@ static void render_level_bg(const MazeLevel *lv) {
                 }
             }
 
-            /* Weicher Schlagschatten (+3, +4) hinter Steinwaenden */
-            float d_sh = sample_wall_dist(lv, px - 3.0f, py - 4.0f, NULL);
-            if (d_sh <= WALL_HALF + 2.5f) {
-                fr = (fr * 5) / 10;
-                fg = (fg * 5) / 10;
-                fb = (fb * 5) / 10;
+            /* Weicher Schlagschatten (+3, +4) nur in Wandnaehe berechnen */
+            if (d_wall < WALL_HALF + 8.5f) {
+                float sx = px - 3.0f, sy = py - 4.0f;
+                float sr = sqrtf(sx * sx + sy * sy);
+                float sang = norm_deg(atan2f(sy, sx) * RAD_TO_DEG);
+                float d_sh = sample_wall_dist_fast(&geom, sx, sy, sr, sang, NULL);
+                if (d_sh <= WALL_HALF + 2.5f) {
+                    fr = (fr * 5) / 10;
+                    fg = (fg * 5) / 10;
+                    fb = (fb * 5) / 10;
+                }
             }
 
             if (fr < 8) fr = 8;
@@ -730,38 +805,48 @@ static void render_hud(void) {
 
     format_time_ms(s_run_elapsed_ms, buf, sizeof(buf));
     lv_label_set_text(s_hud_time_lab, buf);
+    s_last_hud_sec = s_run_elapsed_ms / 1000u;
 
+    app_set_btn_text(s_zero_btn, app_tr("Null", "Zero"));
+    app_style_btn(s_zero_btn, 0);
     app_set_btn_text(s_reset_btn, app_tr("Neu", "Reset"));
     app_style_btn(s_reset_btn, 0);
 }
 
 static void update_ball_visual(void) {
-    if (s_flash_s > 0.0f) {
-        if (s_flash_kind == 1) {
+    int mode = (s_flash_s > 0.0f) ? s_flash_kind : 0;
+    if (mode != s_last_ball_mode) {
+        s_last_ball_mode = mode;
+        if (mode == 1) {
             lv_obj_set_style_bg_color(s_ball_glow, lv_color_make(255, 214, 72), 0);
             lv_obj_set_style_bg_color(s_ball, lv_color_make(255, 238, 138), 0);
-        } else if (s_flash_kind == 2) {
+        } else if (mode == 2) {
             lv_obj_set_style_bg_color(s_ball_glow, lv_color_make(76, 235, 136), 0);
             lv_obj_set_style_bg_color(s_ball, lv_color_make(160, 255, 198), 0);
-        } else {
+        } else if (mode == 3) {
             lv_obj_set_style_bg_color(s_ball_glow, lv_color_make(255, 76, 76), 0);
             lv_obj_set_style_bg_color(s_ball, lv_color_make(255, 150, 150), 0);
+        } else {
+            lv_obj_set_style_bg_color(s_ball_glow, lv_color_make(72, 196, 255), 0);
+            lv_obj_set_style_bg_color(s_ball, lv_color_make(148, 232, 255), 0);
         }
-    } else {
-        lv_obj_set_style_bg_color(s_ball_glow, lv_color_make(72, 196, 255), 0);
-        lv_obj_set_style_bg_color(s_ball, lv_color_make(148, 232, 255), 0);
     }
 
     int blink_hide = (s_grace_s > 0.0f && ((int)(s_grace_s * 14.0f) & 1));
-    app_set_hidden(s_ball, blink_hide);
-    app_set_hidden(s_ball_glow, blink_hide);
-    app_set_hidden(s_ball_spec, blink_hide);
-    app_set_hidden(s_ball_shadow, 0);
+    if (blink_hide != s_last_ball_hide) {
+        s_last_ball_hide = blink_hide;
+        app_set_hidden(s_ball, blink_hide);
+        app_set_hidden(s_ball_glow, blink_hide);
+        app_set_hidden(s_ball_spec, blink_hide);
+    }
 
-    place_arena_obj(s_ball_shadow, s_bx + 2.5f, s_by + 3.5f);
-    place_arena_obj(s_ball_glow, s_bx, s_by);
-    place_arena_obj(s_ball, s_bx, s_by);
-    place_arena_obj(s_ball_spec, s_bx - 2.5f, s_by - 2.5f);
+    int px = (int)lroundf(s_bx);
+    int py = (int)lroundf(s_by + 9.0f);
+    if (px != s_last_ball_px || py != s_last_ball_py) {
+        s_last_ball_px = px;
+        s_last_ball_py = py;
+        lv_obj_align(s_ball_wrap, LV_ALIGN_CENTER, px, py);
+    }
 }
 
 static void render_level_entities(const MazeLevel *lv) {
@@ -817,6 +902,7 @@ static void render_level_entities(const MazeLevel *lv) {
 static void show_overlay(int show, const char *title, const char *body, const char *btn_txt, int accent) {
     app_set_hidden(s_overlay_box, !show);
     app_set_hidden(s_overlay_btn, !show);
+    app_set_hidden(s_zero_btn, show);
     app_set_hidden(s_reset_btn, show);
     if (show) {
         lv_label_set_text(s_overlay_title, title);
@@ -845,6 +931,10 @@ static void load_level(int idx, int keep_gold) {
     s_vy = 0.0f;
     s_grace_s = 0.45f;
     s_flash_s = 0.0f;
+    s_last_ball_px = -9999;
+    s_last_ball_py = -9999;
+    s_last_ball_mode = -1;
+    s_last_ball_hide = -1;
     s_state = MAZE_ST_PLAY;
 
     render_level_bg(lv);
@@ -1090,16 +1180,15 @@ static void on_maze_timer(lv_timer_t *tm) {
     float dt = (float)dt_ms / 1000.0f;
     s_pulse_t += dt;
 
-    /* Sanftes Pulsieren von Portal & Muenzen */
-    float p = 0.5f + 0.5f * sinf(s_pulse_t * 4.2f);
-    lv_obj_set_style_opa(s_portal_outer, (lv_opa_t)(135 + (int)(p * 110.0f)), 0);
-    lv_obj_set_style_opa(s_portal_inner, (lv_opa_t)(170 + (int)((1.0f - p) * 85.0f)), 0);
-
-    const MazeLevel *lv = &k_levels[s_lvl];
-    for (int i = 0; i < lv->item_n; i++) {
-        if (!s_item_taken[i]) {
-            float ip = 0.5f + 0.5f * sinf(s_pulse_t * 3.6f + (float)i * 0.9f);
-            lv_obj_set_style_opa(s_item_obj[i], (lv_opa_t)(185 + (int)(ip * 70.0f)), 0);
+    /* Portal nur sanft mit ~10 Hz pulsieren (Muenzen statisch fuer maximale FPS) */
+    s_portal_div++;
+    if (s_portal_div >= 5) {
+        s_portal_div = 0;
+        float p = 0.5f + 0.5f * sinf(s_pulse_t * 4.2f);
+        int opa = (140 + (int)(p * 110.0f)) & ~7;
+        if (opa != s_last_portal_opa) {
+            s_last_portal_opa = opa;
+            lv_obj_set_style_opa(s_portal_outer, (lv_opa_t)opa, 0);
         }
     }
 
@@ -1107,6 +1196,7 @@ static void on_maze_timer(lv_timer_t *tm) {
         return;
     }
 
+    const MazeLevel *lv = &k_levels[s_lvl];
     s_run_elapsed_ms += dt_ms;
     if (s_grace_s > 0.0f) {
         s_grace_s -= dt;
@@ -1117,17 +1207,20 @@ static void on_maze_timer(lv_timer_t *tm) {
         if (s_flash_s < 0.0f) s_flash_s = 0.0f;
     }
 
-    /* IMU auslesen & Tiefpass filtern */
+    /* IMU auslesen & sehr schneller Tiefpass */
     float ax = 0.0f, ay = 0.0f, az = 1.0f;
     if (s_imu_ok && imu_qmi8658_read_accel(&ax, &ay, &az)) {
-        float a = dt / (0.05f + dt);
+        float a = dt / (0.020f + dt);
         s_fx += (ax - s_fx) * a;
         s_fy += (ay - s_fy) * a;
     }
 
-    /* Bergab-Richtung im Display-Koordinatensystem */
-    float gx = -s_fx;
-    float gy = -s_fy;
+    /* Verifiziertes Mapping Waveshare 1.75" AMOLED:
+     * links/rechts = -ay (-s_fy), oben/unten = -ax (-s_fx) */
+    float raw_gx = -s_fy;
+    float raw_gy = -s_fx;
+    float gx = raw_gx - s_zero_x;
+    float gy = raw_gy - s_zero_y;
     float gmag = sqrtf(gx * gx + gy * gy);
     if (gmag < IMU_DEADZONE_G) {
         gx = 0.0f;
@@ -1169,11 +1262,29 @@ static void on_maze_timer(lv_timer_t *tm) {
         app_host_notify_activity();
     }
 
-    s_hud_div++;
-    if (s_hud_div >= 10) {
-        s_hud_div = 0;
-        render_hud();
+    /* Timer-Text nur einmal pro Sekunde aktualisieren */
+    uint32_t cur_sec = s_run_elapsed_ms / 1000u;
+    if (cur_sec != s_last_hud_sec) {
+        s_last_hud_sec = cur_sec;
+        char tbuf[16];
+        format_time_ms(s_run_elapsed_ms, tbuf, sizeof(tbuf));
+        lv_label_set_text(s_hud_time_lab, tbuf);
     }
+}
+
+static void on_zero_btn(lv_event_t *e) {
+    (void)e;
+    if (!s_active || s_state != MAZE_ST_PLAY) {
+        return;
+    }
+    s_zero_x = clampf(-s_fy, -0.45f, 0.45f);
+    s_zero_y = clampf(-s_fx, -0.45f, 0.45f);
+    s_vx = 0.0f;
+    s_vy = 0.0f;
+    s_flash_kind = 2;
+    s_flash_s = 0.22f;
+    app_audio_play(APP_SFX_CLICK);
+    ESP_LOGI(TAG, "Nullpunkt gesetzt: zero=(%.3f, %.3f)", s_zero_x, s_zero_y);
 }
 
 static void on_reset_btn(lv_event_t *e) {
@@ -1275,20 +1386,30 @@ static void maze_app_init(const AppHostCtx *ctx) {
         app_set_hidden(s_item_obj[i], 1);
     }
 
-    /* Leuchtende Helden-/Kristallkugel */
-    s_ball_shadow = make_circle(s_layer, 16, lv_color_make(6, 5, 10),
+    /* Leuchtende Helden-/Kristallkugel in einem gemeinsamen 24x24 Container */
+    s_ball_wrap = lv_obj_create(s_layer);
+    lv_obj_remove_style_all(s_ball_wrap);
+    lv_obj_set_size(s_ball_wrap, 24, 24);
+    lv_obj_set_clickable(s_ball_wrap, false);
+    lv_obj_set_scrollable(s_ball_wrap, false);
+
+    s_ball_shadow = make_circle(s_ball_wrap, 15, lv_color_make(6, 5, 10),
                                 lv_color_make(6, 5, 10), 0);
     lv_obj_set_style_bg_opa(s_ball_shadow, LV_OPA_60, 0);
+    lv_obj_align(s_ball_shadow, LV_ALIGN_CENTER, 2, 3);
 
-    s_ball_glow = make_circle(s_layer, 22, lv_color_make(72, 196, 255),
+    s_ball_glow = make_circle(s_ball_wrap, 22, lv_color_make(72, 196, 255),
                               lv_color_make(72, 196, 255), 0);
     lv_obj_set_style_bg_opa(s_ball_glow, LV_OPA_40, 0);
+    lv_obj_center(s_ball_glow);
 
-    s_ball = make_circle(s_layer, (int)(BALL_R * 2.0f), lv_color_make(148, 232, 255),
+    s_ball = make_circle(s_ball_wrap, (int)(BALL_R * 2.0f), lv_color_make(148, 232, 255),
                          lv_color_make(230, 250, 255), 1);
+    lv_obj_center(s_ball);
 
-    s_ball_spec = make_circle(s_layer, 5, lv_color_white(), lv_color_white(), 0);
+    s_ball_spec = make_circle(s_ball_wrap, 5, lv_color_white(), lv_color_white(), 0);
     lv_obj_set_style_bg_opa(s_ball_spec, LV_OPA_80, 0);
+    lv_obj_align(s_ball_spec, LV_ALIGN_CENTER, -2, -2);
 
     /* Overlay fuer Level-Clear / Sieg / Game-Over */
     s_overlay_box = lv_obj_create(s_layer);
@@ -1317,12 +1438,24 @@ static void maze_app_init(const AppHostCtx *ctx) {
     lv_obj_align(s_overlay_body, LV_ALIGN_TOP_MID, 0, 38);
 
     /* Touch-Buttons direkt auf Root-Screen */
+    s_zero_btn = app_make_btn(ctx->scr, "Null", on_zero_btn, NULL);
+    lv_obj_set_size(s_zero_btn, 72, 28);
+    lv_obj_align(s_zero_btn, LV_ALIGN_TOP_MID, -40, 414);
+    lv_obj_set_style_radius(s_zero_btn, 14, 0);
+    lv_obj_set_style_border_width(s_zero_btn, 1, 0);
+    lv_obj_set_ext_click_area(s_zero_btn, 8);
+    lv_obj_t *zlab = lv_obj_get_child(s_zero_btn, 0);
+    if (zlab) {
+        lv_obj_set_style_text_font(zlab, &lv_font_montserrat_14, 0);
+    }
+    app_set_hidden(s_zero_btn, 1);
+
     s_reset_btn = app_make_btn(ctx->scr, "Neu", on_reset_btn, NULL);
-    lv_obj_set_size(s_reset_btn, 96, 30);
-    lv_obj_align(s_reset_btn, LV_ALIGN_TOP_MID, 0, 416);
+    lv_obj_set_size(s_reset_btn, 72, 28);
+    lv_obj_align(s_reset_btn, LV_ALIGN_TOP_MID, 40, 414);
     lv_obj_set_style_radius(s_reset_btn, 14, 0);
     lv_obj_set_style_border_width(s_reset_btn, 1, 0);
-    lv_obj_set_ext_click_area(s_reset_btn, 10);
+    lv_obj_set_ext_click_area(s_reset_btn, 8);
     lv_obj_t *rlab = lv_obj_get_child(s_reset_btn, 0);
     if (rlab) {
         lv_obj_set_style_text_font(rlab, &lv_font_montserrat_14, 0);
@@ -1352,11 +1485,15 @@ static void maze_app_enter(void) {
     s_imu_ok = imu_qmi8658_init() ? 1 : 0;
     s_fx = 0.0f;
     s_fy = 0.0f;
+    s_zero_x = 0.0f;
+    s_zero_y = 0.0f;
     s_pulse_t = 0.0f;
     s_last_tick_ms = now_ms();
     s_last_bump_ms = 0;
     s_last_act_ms = s_last_tick_ms;
-    s_hud_div = 0;
+    s_portal_div = 0;
+    s_last_portal_opa = -1;
+    s_last_hud_sec = UINT32_MAX;
     s_active = 1;
 
     app_set_hidden(s_layer, 0);
@@ -1377,6 +1514,7 @@ static void maze_app_leave(void) {
         lv_timer_pause(s_maze_tm);
     }
     app_set_hidden(s_layer, 1);
+    app_set_hidden(s_zero_btn, 1);
     app_set_hidden(s_reset_btn, 1);
     app_set_hidden(s_overlay_btn, 1);
     app_set_hidden(s_overlay_box, 1);
