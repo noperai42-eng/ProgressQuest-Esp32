@@ -14,7 +14,10 @@ typedef enum {
     APP_SFX_POTION,
     APP_SFX_COINS,
     APP_SFX_LEVEL_UP,
-    APP_SFX_GAME_OVER
+    APP_SFX_GAME_OVER,
+    APP_SFX_WALL_BUMP,
+    APP_SFX_TRAP,
+    APP_SFX_PORTAL
 } AppSfx;
 
 /* Initialisiert NVS-Tonstatus, ES8311-Codec (I2S) und den FreeRTOS-Audio-Task. */

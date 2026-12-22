@@ -11,6 +11,7 @@
 #include "esp_log.h"
 #include "lvgl.h"
 #include "magic8_app.h"
+#include "maze_app.h"
 #include "pmic_axp2101.h"
 
 #include <stdint.h>
@@ -23,6 +24,7 @@ static const AppDesc *const k_apps[] = {
     &k_dungeon_app,
     &k_dice_app,
     &k_magic8_app,
+    &k_maze_app,
 };
 
 #define APP_COUNT ((int)(sizeof(k_apps) / sizeof(k_apps[0])))

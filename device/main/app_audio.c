@@ -212,6 +212,22 @@ static void render_sfx(AppSfx sfx) {
         synth_tone(293.66f, 220.00f, 230, 0.46f, WAVE_TRI, 2.8f);     /* D4 -> A3 */
         break;
 
+    case APP_SFX_WALL_BUMP:
+        synth_tone(310.0f, 145.0f, 20, 0.28f, WAVE_NOISE, 7.0f);
+        break;
+
+    case APP_SFX_TRAP:
+        synth_tone(230.0f, 68.0f, 110, 0.48f, WAVE_SINE, 3.2f);
+        synth_tone(150.0f, 75.0f, 75, 0.40f, WAVE_NOISE, 5.2f);
+        break;
+
+    case APP_SFX_PORTAL:
+        synth_tone(659.25f, 659.25f, 65, 0.38f, WAVE_BELL, 2.6f);     /* E5 */
+        synth_tone(830.61f, 830.61f, 65, 0.40f, WAVE_BELL, 2.6f);     /* G#5 */
+        synth_tone(987.77f, 987.77f, 75, 0.44f, WAVE_BELL, 2.4f);     /* B5 */
+        synth_tone(1318.51f, 1318.51f, 190, 0.48f, WAVE_BELL, 3.2f);  /* E6 */
+        break;
+
     default:
         break;
     }
