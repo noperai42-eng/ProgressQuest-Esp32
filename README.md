@@ -10,20 +10,24 @@ Du kannst die fertige Firmware ohne ESP-IDF direkt per USB-C im Browser installi
 
 Die statischen Seiten-Dateien sowie die gemergte ESP32-S3-Firmware (`pocket-d20-merged.bin`) liegen im Ordner [`docs/`](docs/) (`docs/index.html`, `docs/manifest.json`, `docs/firmware/pocket-d20-merged.bin`).
 
-Die Firmware startet in einen erweiterbaren **App-Launcher (`POCKET D20`)** mit globaler **DE / EN Sprachumschaltung**, **synthetischen Audio-Soundeffekten** (über den eingebauten ES8311-Lautsprecher) und drei vollwertigen Apps:
+Die Firmware startet in einen erweiterbaren **App-Launcher (`POCKET D20`)** mit globaler **DE / EN Sprachumschaltung**, **synthetischen Audio-Soundeffekten inkl. Lautstärkeregelung** (über den eingebauten ES8311-Lautsprecher), **AXP2101-Akku-Anzeige**, **1-Min./3-Min.-Standby** und fünf vollwertigen Apps:
 
 1. **Dungeon D20** – Rundenbasierter D&D-W20-Dungeon-Crawler (ersetzt die ursprüngliche Idle-Simulation auf dem Gerät)
 2. **Würfel-Beutel / Dice Bag** – Polyedrischer Tabletop-Würfler (W4 bis W100) mit Animation, Highlights und Verlauf
 3. **Magic 8-Ball** – Schüttel-Orakel über den eingebauten QMI8658-Sensor mit 156 zweisprachigen Antworten
+4. **Katakomben-Labyrinth / Catacomb Maze** – RPG-Neigungs-Labyrinth (6 Level) über den QMI8658-Sensor mit Münzen, Fallen, Tränken & Bestzeit
+5. **Schlossknacker / Lockpick Ring** – Konzentrisches Schatztruhen-Timing-Minigame mit 3–5 Pins, Dietrichen & NVS-Highscore
 
 ---
 
 ## Apps & Features im Überblick
 
 ### Hauptmenü (Launcher)
-- **Modulares App-Host-System** ([app_host.h](device/main/app_host.h), [ui.c](device/main/ui.c)) – neue Apps lassen sich über einen Eintrag in `k_apps[]` ergänzen (automatisches Paging ab > 3 Apps).
+- **Modulares App-Host-System** ([app_host.h](device/main/app_host.h), [ui.c](device/main/ui.c)) – neue Apps lassen sich über einen Eintrag in `k_apps[]` ergänzen (automatisches **3+2-Paging** mit `<` / `>`, neutrale App-Kacheln ohne dauerhafte Hervorhebung).
+- **Globale Akku-Anzeige (AXP2101)** ([pmic_axp2101.h](device/main/pmic_axp2101.h), [pmic_axp2101.c](device/main/pmic_axp2101.c)) – kompakte Pill mit Ladebalken, Prozentwert, Ladestatus (`+`) bzw. `USB` ohne Akku, sichtbar im Launcher und oben rechts in jeder App.
+- **Automatisches Abdunkeln & Standby** – nach **1 Minute** Inaktivität dimmt das AMOLED auf 20 %, nach **3 Minuten** schaltet es sich ab (Aufwecken per Touch oder Seitentaste ohne Fehlklicks).
 - **Globale Sprachumschaltung (`DE / EN`)** ([app_lang.h](device/main/app_lang.h), [app_lang.c](device/main/app_lang.c)) – direkt im Launcher umschaltbar, gilt sofort für alle Apps und wird dauerhaft im NVS gespeichert (`pocket_cfg/lang`).
-- **Globaler Ton-Schalter (`Ton: AN/AUS` bzw. `SFX: ON/OFF`)** ([app_audio.h](device/main/app_audio.h), [app_audio.c](device/main/app_audio.c)) – dauerhaft im NVS gespeichert (`pocket_cfg/snd`).
+- **Lautstärke & Mute (`-` / `Ton: XX%` / `+`)** ([app_audio.h](device/main/app_audio.h), [app_audio.c](device/main/app_audio.c)) – in 20-%-Stufen (`0–100 %`) direkt im Launcher regelbar, dauerhaft im NVS gespeichert (`pocket_cfg/snd`, `pocket_cfg/vol`).
 - **Navigation**: Touch-Steuerung (`LV_EVENT_PRESSED`) sowie Seitentasten (`BOOT` / `PWR`). Rückkehr ins Hauptmenü aus jeder App per **`< Menue` / `< Menu`**-Button oben oder **langes Drücken der `BOOT`-Taste (~800 ms)**.
 
 ### 1. Dungeon D20 (`dungeon.h/.c`, `dungeon_app.h/.c`)
@@ -48,9 +52,21 @@ Adaptiert vom Projekt **Magic 8 Ball** (Original: *Razvan Costache*, Referenz-Re
 - **Animationen & Effekte**: 5 Raritäts-Dreiecke, 16-Frame-Taumelwürfel, aufsteigende Blasen, goldene Legendary-Funken sowie mystischer Chime bzw. Legendary-Arpeggio beim Aufdecken der Antwort.
 - **Kompakte Assets ohne SD-Karte**: Alle 26 hochauflösenden Original-Grafiken liegen zlib-komprimiert (~355 KB) im internen 16-MB-Flash (`device/main/embed_m8/*.imgz`) und werden beim Öffnen der App bedarfsgerecht in PSRAM entpackt und beim Verlassen wieder freigegeben.
 
+### 4. Katakomben-Labyrinth / Catacomb Maze (`maze_app.h/.c`)
+- **Dunkler Katakomben-Look**: Prozedural gerenderte runde 340×340-Steinarena in PSRAM mit Runen-Ringen, 3D-beveled Steinmauern, Goldnieten an den Toren, Schlagschatten und leuchtender Kristallkugel.
+- **6 handgefertigte Level**: *Vorhof der Runen*, *Halle der Klingen*, *Schatzkammer*, *Abgrund-Spirale*, *Krypta des Wächters* und *Thronsaal des Lichts* — alle Fallen sind sauber von den Wänden abgesetzt und alle Level inkl. Münzen & Tränken sicher lösbar.
+- **Steuerung & RPG-Elemente**: Flüssige 50-Hz-Neigungssteuerung über den **QMI8658**-Sensor inkl. **`Null` / `Zero`-Kalibrierung** für bequeme Handhaltung, 3 Herzen, Goldmünzen, Heiltränke, Stachel-/Abgrund-Fallen, pulsierendes Portal, Timer sowie NVS-Speicherung (`pocket_maze`) von Bestzeit, Highscore-Gold & Gesamt-Gold.
+- **Soundeffekte**: Dezentes Stein-Klacken beim Wandabprall, tiefes „Plopp“/Schadensgeräusch bei Fallen, Münz-Klingeln, Trank-Sound, Game Over und magischer Portal-Chime.
+
+### 5. Schlossknacker / Lockpick Ring (`lockpick_app.h/.c`)
+- **Schatztruhen-Look**: Dunkler Eisen-/Bronze-Tresor mit bis zu **5 konzentrischen Schloss-Ringen**, goldenem Sweet-Spot-Bogen, rotierendem Marker und zentralem Schlüsselloch-Medaillon.
+- **Mehrstufiges Timing-Gameplay**: Tippe irgendwo auf das Display (oder drücke `PWR`), sobald der Marker den goldenen Bereich trifft. Mit jedem Pin und jeder Truhe wechseln Richtung & Position, das Tempo steigt und der Sweet-Spot wird schmaler (3 Pins bei Truhe 1–2, 4 Pins bei 3–4, 5 Pins ab Truhe 5).
+- **Dietriche & Highscore**: 3 Dietriche pro Truhe; Fehlschläge brechen einen Dietrich (0 = Schloss verriegelt). Geknackte Truhen belohnen mit Gold inkl. Dietrich-Bonus; Bestwert, Truhen-Rekord und Gesamtanzahl werden im NVS gespeichert (`pocket_lock`).
+- **Soundeffekte**: Metallischer Einrast-Klick, dumpfes Bruch-Geräusch und goldener Truhen-Chime.
+
 ### Synthetisches Audio-System (`app_audio.h/.c`)
 - Nutzt den eingebauten **ES8311 DAC** und **NS4150B-Verstärker** über `bsp_audio_codec_speaker_init()` (I2S1, 22050 Hz, 16-bit Mono).
-- Alle 13 Soundeffekte (UI-Klick, Würfel-Klappern, Nat-20-Fanfare, Nat-1-Patzer, Magic-8-Ball-Chime & Legendary-Arpeggio, Treffer, Krit, Block, Heiltrank, Münzen, Level-Up, Game Over) werden direkt per PCM-Synthese in einem eigenen FreeRTOS-Task (`app_sfx`) erzeugt — ohne MP3/WAV-Dateien und ohne UI-Ruckler. Im Leerlauf wird der Ausgang automatisch gemutet.
+- Alle **19 Soundeffekte** (UI-Klick, Würfel-Klappern, Nat-20-Fanfare, Nat-1-Patzer, Magic-8-Ball-Chime & Legendary-Arpeggio, Treffer, Krit, Block, Heiltrank, Münzen, Level-Up, Game Over, Wand-Klacken, Fallen-Plopp, Portal-Chime, Pin-Klick, Dietrich-Bruch, Truhen-Chime) werden direkt per PCM-Synthese in einem eigenen FreeRTOS-Task (`app_sfx`) erzeugt — ohne MP3/WAV-Dateien und ohne UI-Ruckler. Im Leerlauf wird der Ausgang automatisch gemutet; Lautstärke (`0–100 %`) und Mute werden im NVS gespeichert.
 
 ---
 
@@ -61,10 +77,11 @@ Adaptiert vom Projekt **Magic 8 Ball** (Original: *Razvan Costache*, Referenz-Re
 | MCU | ESP32-S3R8, 240 MHz, 16 MB Flash, 8 MB Octal PSRAM | Firmware, LVGL 9, PSRAM-Asset-Entpacken |
 | Display | CO5300 QSPI AMOLED, 466×466 rund | Launcher, Sprites, Animationen |
 | Touch | CST9217 (I2C, `0x5A`) | Alle Touch-Buttons (`LV_EVENT_PRESSED`) |
-| Motion | QMI8658 6-Achsen-IMU (I2C, `0x6B`) | Magic 8-Ball Schütteln, Flip & Neigung |
-| Audio | ES8311 Codec (I2S1 + I2C) + NS4150B Amp (`GPIO46`) | Synthetische Retro-/Fantasy-SFX |
+| Motion | QMI8658 6-Achsen-IMU (I2C, `0x6B`) | Magic 8-Ball (Schütteln/Flip) & Catacomb Maze (Neigung) |
+| Audio | ES8311 Codec (I2S1 + I2C) + NS4150B Amp (`GPIO46`) | 19 synthetische SFX mit NVS-Lautstärkeregelung |
 | Tasten | `BOOT` (`GPIO0`), `PWR` (TCA9554 P4) | Schnellsteuerung & langes `BOOT` = Hauptmenü |
-| Power / RTC / SD | AXP2101, PCF85063, microSD (1-bit SDMMC) | Hardware auf dem Board vorhanden |
+| Power | AXP2101 PMIC (I2C, `0x34`) | Live-Akkustand, Ladeerkennung & USB-Status |
+| RTC / SD | PCF85063, microSD (1-bit SDMMC) | Hardware auf dem Board vorhanden |
 
 Partitionstabelle ([device/partitions.csv](device/partitions.csv)): `factory` = **6 MB**, `storage` (SPIFFS) = **9 MB**, `nvs` = 24 KB.
 

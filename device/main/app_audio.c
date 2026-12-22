@@ -251,6 +251,23 @@ static void render_sfx(AppSfx sfx) {
         synth_tone(1318.51f, 1318.51f, 190, 0.48f, WAVE_BELL, 3.2f);  /* E6 */
         break;
 
+    case APP_SFX_LOCK_PIN:
+        synth_tone(1280.0f, 1040.0f, 22, 0.34f, WAVE_BELL, 6.5f);
+        synth_tone(420.0f, 260.0f, 18, 0.24f, WAVE_NOISE, 7.5f);
+        break;
+
+    case APP_SFX_LOCK_BREAK:
+        synth_tone(340.0f, 110.0f, 55, 0.48f, WAVE_NOISE, 5.5f);
+        synth_tone(195.0f, 92.0f, 115, 0.44f, WAVE_TRI, 3.6f);
+        break;
+
+    case APP_SFX_LOCK_OPEN:
+        synth_tone(523.25f, 523.25f, 55, 0.36f, WAVE_BELL, 3.0f);     /* C5 */
+        synth_tone(659.25f, 659.25f, 65, 0.40f, WAVE_BELL, 2.8f);     /* E5 */
+        synth_tone(783.99f, 783.99f, 75, 0.44f, WAVE_BELL, 2.6f);     /* G5 */
+        synth_tone(1046.50f, 1046.50f, 200, 0.50f, WAVE_BELL, 3.2f);  /* C6 */
+        break;
+
     default:
         break;
     }

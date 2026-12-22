@@ -9,6 +9,7 @@
 #include "driver/gpio.h"
 #include "dungeon_app.h"
 #include "esp_log.h"
+#include "lockpick_app.h"
 #include "lvgl.h"
 #include "magic8_app.h"
 #include "maze_app.h"
@@ -25,6 +26,7 @@ static const AppDesc *const k_apps[] = {
     &k_dice_app,
     &k_magic8_app,
     &k_maze_app,
+    &k_lockpick_app,
 };
 
 #define APP_COUNT ((int)(sizeof(k_apps) / sizeof(k_apps[0])))
