@@ -268,6 +268,19 @@ static void render_sfx(AppSfx sfx) {
         synth_tone(1046.50f, 1046.50f, 200, 0.50f, WAVE_BELL, 3.2f);  /* C6 */
         break;
 
+    case APP_SFX_KAISER_FANFARE:
+        synth_tone(392.00f, 392.00f, 70, 0.42f, WAVE_WARM_SQ, 2.4f);  /* G4 */
+        write_silence_ms(18);
+        synth_tone(392.00f, 392.00f, 65, 0.44f, WAVE_WARM_SQ, 2.4f);  /* G4 */
+        synth_tone(587.33f, 587.33f, 95, 0.46f, WAVE_WARM_SQ, 2.0f);  /* D5 */
+        synth_tone(783.99f, 783.99f, 220, 0.50f, WAVE_BELL, 2.8f);    /* G5 */
+        break;
+
+    case APP_SFX_KAISER_BAD:
+        synth_tone(165.0f, 110.0f, 160, 0.46f, WAVE_TRI, 2.6f);
+        synth_tone(110.0f, 78.0f, 120, 0.38f, WAVE_NOISE, 4.2f);
+        break;
+
     default:
         break;
     }

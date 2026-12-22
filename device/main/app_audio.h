@@ -20,7 +20,9 @@ typedef enum {
     APP_SFX_PORTAL,
     APP_SFX_LOCK_PIN,
     APP_SFX_LOCK_BREAK,
-    APP_SFX_LOCK_OPEN
+    APP_SFX_LOCK_OPEN,
+    APP_SFX_KAISER_FANFARE,
+    APP_SFX_KAISER_BAD
 } AppSfx;
 
 /* Initialisiert NVS-Tonstatus, ES8311-Codec (I2S) und den FreeRTOS-Audio-Task. */
