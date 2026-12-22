@@ -4,6 +4,7 @@
 #include "app_lang.h"
 #include "esp_log.h"
 #include "esp_random.h"
+#include "highscores.h"
 #include "nvs.h"
 
 #include <stdint.h>
@@ -34,7 +35,8 @@ typedef enum {
     MODAL_PROMO = 2,
     MODAL_VICTORY = 3,
     MODAL_GAMEOVER = 4,
-    MODAL_RESET = 5
+    MODAL_RESET = 5,
+    MODAL_TOP5 = 6
 } KaiserModal;
 
 typedef struct {
@@ -88,6 +90,8 @@ static KaiserSave s_g;
 static uint8_t s_best_rank = 0;
 static uint16_t s_best_years = 0; /* 0 = noch nie Kaiser */
 static uint32_t s_best_gold = 0;
+static HsTable s_hs;
+static int s_hs_submitted = 0;
 
 /* Aktueller Modal-Text */
 static char s_modal_t[48];
@@ -124,6 +128,7 @@ static lv_obj_t *s_tax_up_btn;
 static lv_obj_t *s_mill_btn;
 static lv_obj_t *s_mkt_btn;
 static lv_obj_t *s_sol_btn;
+static lv_obj_t *s_top5_btn;
 static lv_obj_t *s_new_btn;
 static lv_obj_t *s_next_btn;
 static lv_obj_t *s_modal_ok_btn;
@@ -191,12 +196,17 @@ static void init_new_game(void) {
     roll_prices();
     s_modal = MODAL_NONE;
     s_tab = 0;
+    s_hs_submitted = 0;
     if ((uint32_t)s_g.gold > s_best_gold) {
         s_best_gold = (uint32_t)s_g.gold;
     }
 }
 
 static void nvs_load_all(void) {
+    s_best_rank = 0;
+    s_best_years = 0;
+    s_best_gold = 0;
+    s_hs_submitted = 0;
     nvs_handle_t h = 0;
     int loaded = 0;
     if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
@@ -239,6 +249,40 @@ static void nvs_load_all(void) {
     if (!loaded) {
         init_new_game();
     }
+    hs_load(NVS_NS, &s_hs);
+}
+
+static uint32_t calc_kaiser_score(void) {
+    uint32_t sc = (uint32_t)s_g.rank * 1000u;
+    if (s_g.gold > 0) {
+        sc += (uint32_t)s_g.gold / 2u;
+    }
+    if (s_g.pop > 0) {
+        sc += (uint32_t)s_g.pop * 2u;
+    }
+    if (s_g.land > 0) {
+        sc += (uint32_t)s_g.land;
+    }
+    if (s_g.won) {
+        sc += 2000u;
+    }
+    return sc;
+}
+
+static void render_ui(void);
+
+static void on_kaiser_hs_done(const char *name4, void *ud) {
+    (void)ud;
+    if (!s_active) {
+        return;
+    }
+    uint32_t sc = calc_kaiser_score();
+    hs_insert(&s_hs, name4, sc, (uint16_t)s_g.rank);
+    hs_save(NVS_NS, &s_hs);
+    s_modal = MODAL_GAMEOVER;
+    snprintf(s_modal_t, sizeof(s_modal_t), "%s", app_tr("TOP 5 RANGLISTE", "TOP 5 SCORES"));
+    hs_format_lines(&s_hs, s_modal_b, sizeof(s_modal_b), " P");
+    render_ui();
 }
 
 static void update_records(void) {
@@ -267,6 +311,7 @@ static void hide_all_buttons(void) {
     app_set_hidden(s_mill_btn, 1);
     app_set_hidden(s_mkt_btn, 1);
     app_set_hidden(s_sol_btn, 1);
+    app_set_hidden(s_top5_btn, 1);
     app_set_hidden(s_new_btn, 1);
     app_set_hidden(s_next_btn, 1);
     app_set_hidden(s_modal_ok_btn, 1);
@@ -391,6 +436,7 @@ static void render_ui(void) {
     }
 
     app_set_hidden(s_rank_card, !t2);
+    app_set_hidden(s_top5_btn, !t2);
     app_set_hidden(s_new_btn, !t2);
     if (t2) {
         const RankDef *best_rk = &k_ranks[s_best_rank];
@@ -411,6 +457,8 @@ static void render_ui(void) {
                      (unsigned)s_best_years, (unsigned long)s_best_gold);
         }
         lv_label_set_text(s_rank_card_lab, buf);
+        app_set_btn_text(s_top5_btn, "Top 5");
+        app_style_btn(s_top5_btn, 0);
         app_set_btn_text(s_new_btn, app_tr("Neues Spiel", "New Game"));
         app_style_btn(s_new_btn, 2);
     }
@@ -620,14 +668,24 @@ static void advance_year(void) {
 
     if (s_g.pop <= 0) {
         s_g.game_over = 1;
+        app_audio_play(APP_SFX_GAME_OVER);
+        nvs_save_game();
+        uint32_t sc = calc_kaiser_score();
+        if (!s_hs_submitted && hs_qualifies(&s_hs, sc)) {
+            s_hs_submitted = 1;
+            s_modal = MODAL_NONE;
+            render_ui();
+            char sub[64];
+            snprintf(sub, sizeof(sub), app_tr("Punkte: %lu", "Score: %lu"), (unsigned long)sc);
+            hs_picker_open(app_tr("NEUE TOP 5!", "NEW TOP 5!"), sub, on_kaiser_hs_done, NULL);
+            return;
+        }
         s_modal = MODAL_GAMEOVER;
         snprintf(s_modal_t, sizeof(s_modal_t), "%s", app_tr("REICH GEFALLEN", "REALM FALLEN"));
         snprintf(s_modal_b, sizeof(s_modal_b),
                  app_tr("Jahr %u: Dein Volk ist verhungert.\nBest-Titel: %s",
                         "Year %u: Your people perished.\nBest Rank: %s"),
                  (unsigned)s_g.year, app_tr(k_ranks[s_best_rank].de, k_ranks[s_best_rank].en));
-        app_audio_play(APP_SFX_GAME_OVER);
-        nvs_save_game();
         render_ui();
         return;
     }
@@ -667,6 +725,18 @@ static void advance_year(void) {
             }
         }
         s_g.game_over = 1;
+        app_audio_play(s_g.won ? APP_SFX_KAISER_FANFARE : APP_SFX_GAME_OVER);
+        nvs_save_game();
+        uint32_t sc = calc_kaiser_score();
+        if (!s_hs_submitted && hs_qualifies(&s_hs, sc)) {
+            s_hs_submitted = 1;
+            s_modal = MODAL_NONE;
+            render_ui();
+            char sub[64];
+            snprintf(sub, sizeof(sub), app_tr("Punkte: %lu", "Score: %lu"), (unsigned long)sc);
+            hs_picker_open(app_tr("NEUE TOP 5!", "NEW TOP 5!"), sub, on_kaiser_hs_done, NULL);
+            return;
+        }
         s_modal = MODAL_GAMEOVER;
         snprintf(s_modal_t, sizeof(s_modal_t), "%s",
                  s_g.won ? app_tr("KAISER VERSTORBEN", "EMPEROR PASSED")
@@ -678,8 +748,6 @@ static void advance_year(void) {
                  app_tr(k_ranks[s_g.rank].de, k_ranks[s_g.rank].en),
                  app_tr(k_ranks[s_best_rank].de, k_ranks[s_best_rank].en),
                  (unsigned long)s_best_gold);
-        app_audio_play(s_g.won ? APP_SFX_KAISER_FANFARE : APP_SFX_GAME_OVER);
-        nvs_save_game();
         render_ui();
         return;
     }
@@ -825,6 +893,18 @@ static void on_build(lv_event_t *e) {
         s_g.soldiers += SOLDIER_STEP;
         app_audio_play(APP_SFX_COINS);
     }
+    render_ui();
+}
+
+static void on_top5_btn(lv_event_t *e) {
+    (void)e;
+    if (!s_active || s_modal != MODAL_NONE) {
+        return;
+    }
+    app_audio_play(APP_SFX_CLICK);
+    s_modal = MODAL_TOP5;
+    snprintf(s_modal_t, sizeof(s_modal_t), "%s", app_tr("TOP 5 RANGLISTE", "TOP 5 SCORES"));
+    hs_format_lines(&s_hs, s_modal_b, sizeof(s_modal_b), " P");
     render_ui();
 }
 
@@ -1051,7 +1131,8 @@ static void kaiser_app_init(const AppHostCtx *ctx) {
     s_mkt_btn = make_sm_btn(ctx->scr, "Markt", 142, 40, 76, 276, on_build, (void *)(intptr_t)1);
     s_sol_btn = make_sm_btn(ctx->scr, "+5 Soldaten", 218, 40, 0, 324, on_build, (void *)(intptr_t)2);
 
-    s_new_btn = make_sm_btn(ctx->scr, "Neues Spiel", 150, 38, 0, 324, on_new_btn, NULL);
+    s_top5_btn = make_sm_btn(ctx->scr, "Top 5", 106, 36, -62, 324, on_top5_btn, NULL);
+    s_new_btn = make_sm_btn(ctx->scr, "Neues Spiel", 116, 36, 62, 324, on_new_btn, NULL);
 
     s_next_btn = app_make_btn(ctx->scr, "Naechstes Jahr >", on_next_btn, NULL);
     lv_obj_set_size(s_next_btn, 188, 42);
@@ -1067,6 +1148,7 @@ static void kaiser_app_init(const AppHostCtx *ctx) {
 
 static void kaiser_app_enter(void) {
     s_active = 1;
+    nvs_load_all();
     app_set_hidden(s_layer, 0);
     render_ui();
     ESP_LOGI(TAG, "Pocket Kaiser aktiv (Jahr=%u, Alter=%u, Rang=%u, Best=%u, BestGold=%lu)",
@@ -1077,6 +1159,7 @@ static void kaiser_app_enter(void) {
 static void kaiser_app_leave(void) {
     s_active = 0;
     s_modal = MODAL_NONE;
+    hs_picker_close();
     nvs_save_game();
     app_set_hidden(s_layer, 1);
     hide_all_buttons();

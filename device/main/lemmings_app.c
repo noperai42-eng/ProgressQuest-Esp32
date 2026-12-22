@@ -139,6 +139,8 @@ static lv_obj_t *s_next_lvl_btn;
 static lv_timer_t *s_tm;
 
 static void nvs_load(void) {
+    s_solved_mask = 0;
+    s_total_saved = 0;
     nvs_handle_t h = 0;
     if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
         uint8_t m = 0;
@@ -728,6 +730,7 @@ static void gob_init(const AppHostCtx *ctx) {
 
 static void gob_enter(void) {
     s_active = 1;
+    nvs_load();
     app_set_hidden(s_layer, 0);
     app_set_hidden(s_field_hit, 0);
     for (int i = 0; i < 4; i++) {

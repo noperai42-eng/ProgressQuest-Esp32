@@ -9,6 +9,7 @@
 #include "driver/gpio.h"
 #include "dungeon_app.h"
 #include "esp_log.h"
+#include "highscores.h"
 #include "insult_duel_app.h"
 #include "kaiser_app.h"
 #include "lemmings_app.h"
@@ -16,8 +17,10 @@
 #include "lvgl.h"
 #include "magic8_app.h"
 #include "maze_app.h"
+#include "nvs.h"
 #include "pmic_axp2101.h"
 #include "shufflepuck_app.h"
+#include "tilt_pong_app.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -35,9 +38,23 @@ static const AppDesc *const k_apps[] = {
     &k_shufflepuck_app,
     &k_insult_duel_app,
     &k_lemmings_app,
+    &k_tilt_pong_app,
 };
 
 #define APP_COUNT ((int)(sizeof(k_apps) / sizeof(k_apps[0])))
+
+static const AppBgmTrack k_app_bgm[APP_COUNT] = {
+    APP_BGM_DUNGEON,
+    APP_BGM_DICE,
+    APP_BGM_MAGIC8,
+    APP_BGM_MAZE,
+    APP_BGM_LOCKPICK,
+    APP_BGM_KAISER,
+    APP_BGM_PUCK,
+    APP_BGM_DUEL,
+    APP_BGM_GOBLINS,
+    APP_BGM_TILTPONG,
+};
 #define CAROUSEL_SLOTS       3   /* 0=links, 1=mitte, 2=rechts */
 #define CAROUSEL_CARD_W      248
 #define CAROUSEL_CARD_H      136
@@ -86,11 +103,19 @@ static lv_obj_t *s_card_hint_lab[CAROUSEL_SLOTS];
 static lv_obj_t *s_dots[APP_COUNT];
 static lv_obj_t *s_carousel_hit;
 static lv_obj_t *s_lang_btn;
+static lv_obj_t *s_music_btn;
 static lv_obj_t *s_snd_btn;
 static lv_obj_t *s_vol_down_btn;
 static lv_obj_t *s_vol_up_btn;
-static lv_obj_t *s_page_prev_btn;
-static lv_obj_t *s_page_next_btn;
+static lv_obj_t *s_reset_saves_btn;
+
+/* Sicherheits-Modal fuer Spielstaende-Reset */
+static int s_reset_modal_open = 0;
+static lv_obj_t *s_reset_box;
+static lv_obj_t *s_reset_title_lab;
+static lv_obj_t *s_reset_body_lab;
+static lv_obj_t *s_reset_yes_btn;
+static lv_obj_t *s_reset_no_btn;
 
 /* Globaler Zurueck-Button fuer aktive Apps */
 static lv_obj_t *s_back_btn;
@@ -345,6 +370,14 @@ void app_host_notify_activity(void) {
     }
 }
 
+void app_host_wake_from_sleep(void) {
+    lv_display_t *disp = lv_display_get_default();
+    if (disp) {
+        lv_display_trigger_activity(disp);
+    }
+    screen_set_state(PWR_ON);
+}
+
 int app_host_is_screen_off(void) {
     return (s_pwr_state == PWR_OFF) ? 1 : 0;
 }
@@ -405,14 +438,18 @@ static void animate_carousel_from(int32_t from_x, uint32_t dur_ms) {
 
 static void render_launcher(void) {
     int in_home = (s_active_app < 0);
+    int show_home_ctrl = in_home && !s_reset_modal_open;
     app_set_hidden(s_home_layer, !in_home);
-    app_set_hidden(s_carousel_hit, !in_home);
-    app_set_hidden(s_lang_btn, !in_home);
-    app_set_hidden(s_snd_btn, !in_home);
-    app_set_hidden(s_vol_down_btn, !in_home);
-    app_set_hidden(s_vol_up_btn, !in_home);
-    app_set_hidden(s_page_prev_btn, !(in_home && APP_COUNT > 1));
-    app_set_hidden(s_page_next_btn, !(in_home && APP_COUNT > 1));
+    app_set_hidden(s_carousel_hit, !show_home_ctrl);
+    app_set_hidden(s_lang_btn, !show_home_ctrl);
+    app_set_hidden(s_music_btn, !show_home_ctrl);
+    app_set_hidden(s_snd_btn, !show_home_ctrl);
+    app_set_hidden(s_vol_down_btn, !show_home_ctrl);
+    app_set_hidden(s_vol_up_btn, !show_home_ctrl);
+    app_set_hidden(s_reset_saves_btn, !show_home_ctrl);
+    app_set_hidden(s_reset_box, !(in_home && s_reset_modal_open));
+    app_set_hidden(s_reset_yes_btn, !(in_home && s_reset_modal_open));
+    app_set_hidden(s_reset_no_btn, !(in_home && s_reset_modal_open));
     app_set_hidden(s_back_btn, in_home);
 
     if (in_home) {
@@ -429,6 +466,11 @@ static void render_launcher(void) {
     app_set_btn_text(s_lang_btn, app_tr("Sprache: DE", "Lang: EN"));
     app_style_btn(s_lang_btn, 0);
 
+    int mus_on = app_audio_is_music_enabled();
+    app_set_btn_text(s_music_btn, mus_on ? app_tr("Musik: AN", "Music: ON")
+                                         : app_tr("Musik: AUS", "Music: OFF"));
+    app_style_btn(s_music_btn, mus_on ? 0 : 3);
+
     int snd_on = app_audio_is_enabled();
     int vol = app_audio_get_volume();
     char sbuf[24];
@@ -441,11 +483,22 @@ static void render_launcher(void) {
     app_style_btn(s_snd_btn, snd_on ? 0 : 3);
     app_style_btn(s_vol_down_btn, (snd_on && vol > 0) ? 0 : 3);
     app_style_btn(s_vol_up_btn, (snd_on && vol >= 100) ? 3 : 0);
+    app_set_btn_text(s_reset_saves_btn, app_tr("Reset", "Reset"));
+    app_style_btn(s_reset_saves_btn, 0);
+
+    if (in_home && s_reset_modal_open) {
+        lv_label_set_text(s_reset_title_lab, app_tr("Spielstaende loeschen?", "Reset all saves?"));
+        lv_label_set_text(s_reset_body_lab,
+                          app_tr("Alle Highscores & Spielstaende\nwirklich loeschen?",
+                                 "Erase all high scores\nand game saves?"));
+        app_set_btn_text(s_reset_yes_btn, app_tr("Ja", "Yes"));
+        app_set_btn_text(s_reset_no_btn, app_tr("Nein", "No"));
+        lv_obj_move_foreground(s_reset_box);
+        lv_obj_move_foreground(s_reset_yes_btn);
+        lv_obj_move_foreground(s_reset_no_btn);
+    }
 
     if (in_home) {
-        app_style_btn(s_page_prev_btn, 0);
-        app_style_btn(s_page_next_btn, 0);
-
         s_cur_app = wrap_app_idx(s_cur_app);
         int indices[CAROUSEL_SLOTS] = {
             wrap_app_idx(s_cur_app - 1),
@@ -460,7 +513,7 @@ static void render_launcher(void) {
             lv_label_set_text(s_card_sub_lab[slot], app_tr(app->subtitle_de, app->subtitle_en));
 
             if (slot == 1) {
-                char idxbuf[16];
+                char idxbuf[24];
                 snprintf(idxbuf, sizeof(idxbuf), "%d / %d", s_cur_app + 1, APP_COUNT);
                 lv_label_set_text(s_card_idx_lab[slot], idxbuf);
                 lv_label_set_text(s_card_hint_lab[slot],
@@ -492,7 +545,7 @@ static void render_launcher(void) {
         position_carousel_cards();
 
         /* Seiten-Indikator-Punkte neu positionieren und faerben */
-        int step_dot = (APP_COUNT > 7) ? 16 : 18;
+        int step_dot = (APP_COUNT > 9) ? 14 : ((APP_COUNT > 7) ? 16 : 18);
         int total_w = (APP_COUNT - 1) * step_dot + 18;
         int start_x = -total_w / 2 + 9;
         for (int i = 0; i < APP_COUNT; i++) {
@@ -535,7 +588,9 @@ static void launch_app(int idx) {
     s_carousel_x = 0;
     s_dragging = 0;
     s_armed_app = -1;
-    app_audio_set_music(0);
+    s_reset_modal_open = 0;
+    app_audio_set_music_track(k_app_bgm[idx]);
+    app_audio_set_music(1);
 
     if (s_active_app >= 0 && s_active_app < APP_COUNT && k_apps[s_active_app]->leave) {
         k_apps[s_active_app]->leave();
@@ -564,12 +619,15 @@ void app_host_return_home(void) {
     if (s_active_app < APP_COUNT && k_apps[s_active_app]->leave) {
         k_apps[s_active_app]->leave();
     }
+    hs_picker_close();
     s_active_app = -1;
     s_armed_app = -1;
+    s_reset_modal_open = 0;
     s_carousel_x = 0;
     s_dragging = 0;
     render_launcher();
     if (s_pwr_state != PWR_OFF) {
+        app_audio_set_music_track(APP_BGM_MENU);
         app_audio_set_music(1);
     }
     ESP_LOGI(TAG, "Zurueck im Hauptmenue");
@@ -708,13 +766,60 @@ static void on_vol_btn(lv_event_t *e) {
     render_launcher();
 }
 
-static void on_page_btn(lv_event_t *e) {
-    if (s_active_app >= 0) {
+static void on_music_btn(lv_event_t *e) {
+    (void)e;
+    if (s_active_app >= 0 || s_reset_modal_open) {
+        return;
+    }
+    (void)app_audio_toggle_music();
+    render_launcher();
+}
+
+static void erase_game_saves(void) {
+    static const char *const k_game_ns[] = {
+        "pocket_maze", "pocket_lock", "pocket_kaiser", "pocket_puck",
+        "pocket_duel", "pocket_goblin", "pocket_tpong", "tami",
+    };
+    for (size_t i = 0; i < sizeof(k_game_ns) / sizeof(k_game_ns[0]); i++) {
+        nvs_handle_t h = 0;
+        if (nvs_open(k_game_ns[i], NVS_READWRITE, &h) == ESP_OK) {
+            (void)nvs_erase_all(h);
+            (void)nvs_commit(h);
+            nvs_close(h);
+        }
+    }
+    ESP_LOGI(TAG, "Alle Spielstaende & Highscores geloescht (Einstellungen behalten)");
+}
+
+static void on_reset_saves_btn(lv_event_t *e) {
+    (void)e;
+    if (s_active_app >= 0 || s_reset_modal_open) {
         return;
     }
     app_audio_play(APP_SFX_CLICK);
-    int delta = (int)(intptr_t)lv_event_get_user_data(e);
-    step_carousel(delta, 0);
+    s_reset_modal_open = 1;
+    render_launcher();
+}
+
+static void on_reset_yes_btn(lv_event_t *e) {
+    (void)e;
+    if (s_active_app >= 0 || !s_reset_modal_open) {
+        return;
+    }
+    erase_game_saves();
+    s_reset_modal_open = 0;
+    app_audio_play(APP_SFX_CLICK);
+    render_launcher();
+}
+
+static void on_reset_no_btn(lv_event_t *e) {
+    (void)e;
+    if (s_active_app >= 0 || !s_reset_modal_open) {
+        return;
+    }
+    s_reset_modal_open = 0;
+    app_audio_play(APP_SFX_CLICK);
+    render_launcher();
 }
 
 static void on_back_btn(lv_event_t *e) {
@@ -922,55 +1027,101 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
     lv_obj_add_event_cb(s_carousel_hit, on_carousel_touch, LV_EVENT_RELEASED, NULL);
     lv_obj_add_event_cb(s_carousel_hit, on_carousel_touch, LV_EVENT_PRESS_LOST, NULL);
 
-    /* Untere Launcher-Reihe 1: Pfeile & Sprache */
+    /* Untere Launcher-Reihe 1: Sprache & Musik-Toggle (Navigation rein per Swipe!) */
     s_lang_btn = app_make_btn(scr, "Sprache: DE", on_lang_btn, NULL);
-    lv_obj_set_size(s_lang_btn, 130, 34);
-    lv_obj_align(s_lang_btn, LV_ALIGN_TOP_MID, 0, 302);
-    lv_obj_set_ext_click_area(s_lang_btn, 8);
+    lv_obj_set_size(s_lang_btn, 118, 32);
+    lv_obj_align(s_lang_btn, LV_ALIGN_TOP_MID, -63, 298);
+    lv_obj_set_ext_click_area(s_lang_btn, 6);
     lv_obj_t *lang_lab = lv_obj_get_child(s_lang_btn, 0);
     if (lang_lab) {
         lv_obj_set_style_text_font(lang_lab, &lv_font_montserrat_14, 0);
     }
 
-    s_page_prev_btn = app_make_btn(scr, "<", on_page_btn, (void *)(intptr_t)-1);
-    lv_obj_set_size(s_page_prev_btn, 38, 34);
-    lv_obj_align(s_page_prev_btn, LV_ALIGN_TOP_MID, -96, 302);
-    lv_obj_set_ext_click_area(s_page_prev_btn, 8);
-    app_set_hidden(s_page_prev_btn, 1);
-
-    s_page_next_btn = app_make_btn(scr, ">", on_page_btn, (void *)(intptr_t)1);
-    lv_obj_set_size(s_page_next_btn, 38, 34);
-    lv_obj_align(s_page_next_btn, LV_ALIGN_TOP_MID, 96, 302);
-    lv_obj_set_ext_click_area(s_page_next_btn, 8);
-    app_set_hidden(s_page_next_btn, 1);
+    s_music_btn = app_make_btn(scr, "Musik: AN", on_music_btn, NULL);
+    lv_obj_set_size(s_music_btn, 118, 32);
+    lv_obj_align(s_music_btn, LV_ALIGN_TOP_MID, 63, 298);
+    lv_obj_set_ext_click_area(s_music_btn, 6);
+    lv_obj_t *mus_lab = lv_obj_get_child(s_music_btn, 0);
+    if (mus_lab) {
+        lv_obj_set_style_text_font(mus_lab, &lv_font_montserrat_14, 0);
+    }
 
     /* Untere Launcher-Reihe 2: Lautstaerke (- / Mute+Prozent / +) */
     s_vol_down_btn = app_make_btn(scr, "-", on_vol_btn, (void *)(intptr_t)-20);
-    lv_obj_set_size(s_vol_down_btn, 46, 34);
-    lv_obj_align(s_vol_down_btn, LV_ALIGN_TOP_MID, -80, 346);
-    lv_obj_set_ext_click_area(s_vol_down_btn, 8);
+    lv_obj_set_size(s_vol_down_btn, 46, 32);
+    lv_obj_align(s_vol_down_btn, LV_ALIGN_TOP_MID, -80, 336);
+    lv_obj_set_ext_click_area(s_vol_down_btn, 6);
     lv_obj_t *vd_lab = lv_obj_get_child(s_vol_down_btn, 0);
     if (vd_lab) {
         lv_obj_set_style_text_font(vd_lab, &lv_font_montserrat_20, 0);
     }
 
     s_snd_btn = app_make_btn(scr, "Ton: 60%", on_snd_btn, NULL);
-    lv_obj_set_size(s_snd_btn, 102, 34);
-    lv_obj_align(s_snd_btn, LV_ALIGN_TOP_MID, 0, 346);
-    lv_obj_set_ext_click_area(s_snd_btn, 8);
+    lv_obj_set_size(s_snd_btn, 102, 32);
+    lv_obj_align(s_snd_btn, LV_ALIGN_TOP_MID, 0, 336);
+    lv_obj_set_ext_click_area(s_snd_btn, 6);
     lv_obj_t *snd_lab = lv_obj_get_child(s_snd_btn, 0);
     if (snd_lab) {
         lv_obj_set_style_text_font(snd_lab, &lv_font_montserrat_14, 0);
     }
 
     s_vol_up_btn = app_make_btn(scr, "+", on_vol_btn, (void *)(intptr_t)20);
-    lv_obj_set_size(s_vol_up_btn, 46, 34);
-    lv_obj_align(s_vol_up_btn, LV_ALIGN_TOP_MID, 80, 346);
-    lv_obj_set_ext_click_area(s_vol_up_btn, 8);
+    lv_obj_set_size(s_vol_up_btn, 46, 32);
+    lv_obj_align(s_vol_up_btn, LV_ALIGN_TOP_MID, 80, 336);
+    lv_obj_set_ext_click_area(s_vol_up_btn, 6);
     lv_obj_t *vu_lab = lv_obj_get_child(s_vol_up_btn, 0);
     if (vu_lab) {
         lv_obj_set_style_text_font(vu_lab, &lv_font_montserrat_20, 0);
     }
+
+    /* Untere Launcher-Reihe 3: Spielstaende zuruecksetzen */
+    s_reset_saves_btn = app_make_btn(scr, "Reset", on_reset_saves_btn, NULL);
+    lv_obj_set_size(s_reset_saves_btn, 118, 28);
+    lv_obj_align(s_reset_saves_btn, LV_ALIGN_TOP_MID, 0, 376);
+    lv_obj_set_style_radius(s_reset_saves_btn, 14, 0);
+    lv_obj_set_style_border_width(s_reset_saves_btn, 1, 0);
+    lv_obj_set_ext_click_area(s_reset_saves_btn, 6);
+    lv_obj_t *rslab = lv_obj_get_child(s_reset_saves_btn, 0);
+    if (rslab) {
+        lv_obj_set_style_text_font(rslab, &lv_font_montserrat_14, 0);
+    }
+
+    /* Sicherheits-Modal fuer Reset */
+    s_reset_box = lv_obj_create(scr);
+    lv_obj_set_size(s_reset_box, 290, 164);
+    lv_obj_align(s_reset_box, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_set_style_bg_color(s_reset_box, lv_color_make(20, 14, 22), 0);
+    lv_obj_set_style_bg_opa(s_reset_box, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(s_reset_box, 16, 0);
+    lv_obj_set_style_border_color(s_reset_box, lv_color_make(240, 130, 110), 0);
+    lv_obj_set_style_border_width(s_reset_box, 2, 0);
+    lv_obj_set_scrollable(s_reset_box, false);
+    lv_obj_set_clickable(s_reset_box, true);
+    app_set_hidden(s_reset_box, 1);
+
+    s_reset_title_lab = lv_label_create(s_reset_box);
+    lv_obj_set_style_text_font(s_reset_title_lab, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_color(s_reset_title_lab, lv_color_make(255, 196, 150), 0);
+    lv_obj_align(s_reset_title_lab, LV_ALIGN_TOP_MID, 0, 6);
+
+    s_reset_body_lab = lv_label_create(s_reset_box);
+    lv_obj_set_width(s_reset_body_lab, 260);
+    lv_label_set_long_mode(s_reset_body_lab, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(s_reset_body_lab, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_font(s_reset_body_lab, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(s_reset_body_lab, lv_color_make(240, 230, 212), 0);
+    lv_obj_align(s_reset_body_lab, LV_ALIGN_TOP_MID, 0, 38);
+
+    s_reset_yes_btn = app_make_btn(scr, "Ja", on_reset_yes_btn, NULL);
+    app_style_btn(s_reset_yes_btn, 2);
+    lv_obj_set_size(s_reset_yes_btn, 108, 38);
+    lv_obj_align(s_reset_yes_btn, LV_ALIGN_CENTER, -62, 46);
+    app_set_hidden(s_reset_yes_btn, 1);
+
+    s_reset_no_btn = app_make_btn(scr, "Nein", on_reset_no_btn, NULL);
+    lv_obj_set_size(s_reset_no_btn, 108, 38);
+    lv_obj_align(s_reset_no_btn, LV_ALIGN_CENTER, 62, 46);
+    app_set_hidden(s_reset_no_btn, 1);
 
     /* Alle registrierten Apps initialisieren (starten versteckt) */
     for (int i = 0; i < APP_COUNT; i++) {
@@ -981,6 +1132,9 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
             k_apps[i]->leave();
         }
     }
+
+    /* Gemeinsames Top-5-Namensrad ueber allen App-Objekten */
+    hs_picker_init(&s_ctx);
 
     /* Globaler kleiner Zurueck-Button oben mittig */
     s_back_btn = app_make_btn(scr, "< Menue", on_back_btn, NULL);

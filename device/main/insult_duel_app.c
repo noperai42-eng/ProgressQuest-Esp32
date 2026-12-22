@@ -116,6 +116,8 @@ static lv_obj_t *s_opt_lab[3];
 static lv_obj_t *s_next_btn;
 
 static void nvs_load(void) {
+    s_wins = 0;
+    s_best_streak = 0;
     nvs_handle_t h = 0;
     if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
         uint32_t w = 0, b = 0;
@@ -402,6 +404,7 @@ static void duel_init(const AppHostCtx *ctx) {
 
 static void duel_enter(void) {
     s_active = 1;
+    nvs_load();
     s_enemy_idx = 0;
     s_you_hits = 0;
     s_enemy_hits = 0;

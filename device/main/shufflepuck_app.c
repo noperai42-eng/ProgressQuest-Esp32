@@ -78,6 +78,8 @@ static float clampf(float v, float lo, float hi) {
 }
 
 static void nvs_load(void) {
+    s_wins = 0;
+    s_best_streak = 0;
     nvs_handle_t h = 0;
     if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
         uint32_t w = 0, b = 0;
@@ -519,6 +521,7 @@ static void puck_init(const AppHostCtx *ctx) {
 static void puck_enter(void) {
     s_active = 1;
     s_touching = 0;
+    nvs_load();
     app_set_hidden(s_layer, 0);
     app_set_hidden(s_touch_pad, 0);
     app_set_hidden(s_reset_btn, 0);

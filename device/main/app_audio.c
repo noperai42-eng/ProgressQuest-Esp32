@@ -16,6 +16,7 @@ static const char *TAG = "app_audio";
 static const char *NVS_NS = "pocket_cfg";
 static const char *NVS_KEY = "snd";
 static const char *NVS_KEY_VOL = "vol";
+static const char *NVS_KEY_BGM = "bgm";
 
 #define AUDIO_SR        22050
 #define AUDIO_VOL_DEF   60
@@ -33,12 +34,14 @@ typedef enum {
 static esp_codec_dev_handle_t s_spk = NULL;
 static QueueHandle_t s_q = NULL;
 static volatile int s_enabled = 1;
+static volatile int s_music_enabled = 1;
 static volatile int s_vol = AUDIO_VOL_DEF;
 static volatile int s_vol_dirty = 1;
 static int s_muted = 1;
 static uint32_t s_noise_seed = 0x13579BDFu;
 static volatile int s_bgm_wanted = 0;
 static volatile int s_bgm_reset = 0;
+static volatile int s_bgm_track = APP_BGM_MENU;
 static int s_bgm_step = 0;
 static volatile float s_bgm_target_duck = 1.0f;
 static float s_bgm_duck = 0.0f;
@@ -170,6 +173,225 @@ static const BgmStep k_bgm_seq[] = {
 
 #define BGM_LEN ((int)(sizeof(k_bgm_seq) / sizeof(k_bgm_seq[0])))
 
+/* Zusaetzliche Noten fuer die 10 individuellen Spiel-Melodien */
+#define N_G2   98
+#define N_F4   349
+#define N_E4   330
+#define N_D4   294
+#define N_C4   262
+#define N_DS4  311
+#define N_GS4  415
+#define N_AS4  466
+#define N_CS5  554
+#define N_F5   698
+#define N_GS5  831
+#define N_AS5  932
+#define N_C6   1047
+
+/* 1. Dungeon D20: Heroisches D-Moll RPG-Abenteuer (32 Steps) */
+static const BgmStep k_bgm_dungeon[] = {
+    {N_D3, N_D5,  BGM_PM|BGM_KICK}, {N_D3, 0,     BGM_PM|BGM_HAT},
+    {N_D3, N_F5,  BGM_PM|BGM_SNARE},{N_D3, N_E5,  BGM_PM|BGM_HAT},
+    {N_A3, N_A4,  BGM_PM|BGM_KICK}, {N_A3, N_D5,  BGM_PM|BGM_HAT},
+    {N_G3, N_E5,  BGM_HOLD|BGM_SNARE},{N_G3, 0,   BGM_PM|BGM_HAT},
+    {N_F3, N_F5,  BGM_PM|BGM_KICK}, {N_F3, N_G5,  BGM_PM|BGM_HAT},
+    {N_F3, N_A5,  BGM_HOLD|BGM_SNARE},{N_F3, N_G5,BGM_PM|BGM_HAT},
+    {N_C3, N_E5,  BGM_PM|BGM_KICK}, {N_C3, N_D5,  BGM_PM|BGM_HAT},
+    {N_D3, N_D5,  BGM_HOLD|BGM_SNARE},{N_D3, 0,   BGM_PM|BGM_HAT},
+    {N_D3, N_A5,  BGM_PM|BGM_KICK}, {N_D3, N_G5,  BGM_PM|BGM_HAT},
+    {N_D3, N_F5,  BGM_PM|BGM_SNARE},{N_C3, N_E5,  BGM_PM|BGM_HAT},
+    {N_G3, N_D5,  BGM_PM|BGM_KICK}, {N_G3, N_E5,  BGM_PM|BGM_HAT},
+    {N_A3, N_F5,  BGM_HOLD|BGM_SNARE},{N_A3, N_E5,BGM_PM|BGM_HAT},
+    {N_F3, N_D5,  BGM_PM|BGM_KICK}, {N_G3, N_C5,  BGM_PM|BGM_HAT},
+    {N_A3, N_CS5, BGM_HOLD|BGM_SNARE},{N_A3, N_E5,BGM_PM|BGM_HAT},
+    {N_D3, N_D5,  BGM_HOLD|BGM_KICK},{N_D3, N_A4,  BGM_HOLD|BGM_HAT},
+    {N_D3, N_D5,  BGM_HOLD|BGM_SNARE},{N_A3, 0,   BGM_PM|BGM_HAT},
+};
+
+/* 2. Dice Bag: Gemuetliche Tavernen-Laute (16 Steps) */
+static const BgmStep k_bgm_dice[] = {
+    {N_G3, N_G4,  BGM_HOLD|BGM_KICK}, {0,    N_B4,  BGM_PM|BGM_HAT},
+    {N_D3, N_D5,  BGM_PM|BGM_SNARE},  {0,    N_B4,  BGM_PM|BGM_HAT},
+    {N_F3, N_C5,  BGM_HOLD|BGM_KICK}, {0,    N_A4,  BGM_PM|BGM_HAT},
+    {N_C3, N_G4,  BGM_PM|BGM_SNARE},  {0,    N_A4,  BGM_PM|BGM_HAT},
+    {N_G3, N_B4,  BGM_HOLD|BGM_KICK}, {0,    N_D5,  BGM_PM|BGM_HAT},
+    {N_E3, N_E5,  BGM_PM|BGM_SNARE},  {0,    N_D5,  BGM_PM|BGM_HAT},
+    {N_D3, N_C5,  BGM_HOLD|BGM_KICK}, {N_D3, N_B4,  BGM_PM|BGM_HAT},
+    {N_G3, N_G4,  BGM_HOLD|BGM_SNARE},{0,    0,     BGM_PM|BGM_HAT},
+};
+
+/* 3. Magic 8-Ball: Mystische Orakel-Glocken (16 Steps) */
+static const BgmStep k_bgm_magic8[] = {
+    {N_A3, N_E5,  BGM_HOLD}, {0,    N_A5,  BGM_HOLD},
+    {0,    N_C5,  BGM_HOLD}, {0,    N_E5,  BGM_HOLD},
+    {N_F3, N_C5,  BGM_HOLD}, {0,    N_F5,  BGM_HOLD},
+    {0,    N_A4,  BGM_HOLD}, {0,    N_C5,  BGM_HOLD},
+    {N_G3, N_D5,  BGM_HOLD}, {0,    N_G5,  BGM_HOLD},
+    {0,    N_B4,  BGM_HOLD}, {0,    N_D5,  BGM_HOLD},
+    {N_E3, N_E5,  BGM_HOLD}, {0,    N_GS5, BGM_HOLD},
+    {N_A3, N_A5,  BGM_HOLD}, {0,    0,     0},
+};
+
+/* 4. Catacomb Maze: Geheimnisvolle Katakomben (32 Steps) */
+static const BgmStep k_bgm_maze[] = {
+    {N_C3, N_G4,  BGM_PM|BGM_HAT}, {0,    N_DS5, BGM_HOLD},
+    {N_C3, 0,     BGM_PM|BGM_KICK},{0,    N_D5,  BGM_PM|BGM_HAT},
+    {N_DS3,N_G4,  BGM_PM|BGM_HAT}, {0,    N_C5,  BGM_HOLD},
+    {N_D3, 0,     BGM_PM|BGM_KICK},{0,    N_B4,  BGM_PM|BGM_HAT},
+    {N_C3, N_C5,  BGM_HOLD|BGM_KICK},{0,  N_G4,  BGM_PM|BGM_HAT},
+    {N_G3, N_DS5, BGM_PM|BGM_SNARE},{0,   N_D5,  BGM_PM|BGM_HAT},
+    {N_F3, N_C5,  BGM_HOLD|BGM_KICK},{0,  N_GS4, BGM_PM|BGM_HAT},
+    {N_G3, N_G4,  BGM_HOLD|BGM_SNARE},{0, 0,     BGM_PM|BGM_HAT},
+    {N_C3, N_C5,  BGM_PM|BGM_KICK}, {N_C3, N_D5, BGM_PM|BGM_HAT},
+    {N_DS3,N_DS5, BGM_PM|BGM_SNARE},{0,   N_G5,  BGM_PM|BGM_HAT},
+    {N_F3, N_F5,  BGM_HOLD|BGM_KICK},{0,  N_DS5, BGM_PM|BGM_HAT},
+    {N_G3, N_D5,  BGM_HOLD|BGM_SNARE},{0, N_C5,  BGM_PM|BGM_HAT},
+    {N_DS3,N_DS5, BGM_PM|BGM_KICK},{0,    N_C5,  BGM_PM|BGM_HAT},
+    {N_D3, N_B4,  BGM_PM|BGM_SNARE},{0,   N_G4,  BGM_PM|BGM_HAT},
+    {N_C3, N_C5,  BGM_HOLD|BGM_KICK},{0,  0,     0},
+    {N_G3, N_D5,  BGM_PM|BGM_HAT}, {0,    N_B4,  BGM_PM|BGM_HAT},
+};
+
+/* 5. Lockpick-Ring: Spannungsvoller Schleicher-Groove (32 Steps) */
+static const BgmStep k_bgm_lockpick[] = {
+    {N_FS3,0,     BGM_PM|BGM_KICK}, {N_FS3,N_CS5, BGM_PM|BGM_HAT},
+    {0,    0,     BGM_PM|BGM_HAT},  {N_FS3,N_A4,  BGM_PM|BGM_HAT},
+    {N_FS3,0,     BGM_PM|BGM_SNARE},{0,    N_CS5, BGM_PM|BGM_HAT},
+    {N_E3, 0,     BGM_PM|BGM_KICK}, {N_FS3,N_E5,  BGM_PM|BGM_HAT},
+    {N_D3, 0,     BGM_PM|BGM_KICK}, {N_D3, N_D5,  BGM_PM|BGM_HAT},
+    {0,    0,     BGM_PM|BGM_HAT},  {N_D3, N_A4,  BGM_PM|BGM_HAT},
+    {N_E3, 0,     BGM_PM|BGM_SNARE},{0,    N_B4,  BGM_PM|BGM_HAT},
+    {N_FS3,N_CS5, BGM_PM|BGM_KICK}, {0,    0,     BGM_PM|BGM_HAT},
+    {N_FS3,N_A5,  BGM_PM|BGM_KICK}, {0,    N_GS5, BGM_PM|BGM_HAT},
+    {N_FS3,N_FS5, BGM_PM|BGM_SNARE},{0,    N_CS5, BGM_PM|BGM_HAT},
+    {N_D3, N_D5,  BGM_PM|BGM_KICK}, {0,    N_E5,  BGM_PM|BGM_HAT},
+    {N_E3, N_FS5, BGM_PM|BGM_SNARE},{0,    N_E5,  BGM_PM|BGM_HAT},
+    {N_D3, N_D5,  BGM_PM|BGM_KICK}, {0,    N_CS5, BGM_PM|BGM_HAT},
+    {N_E3, N_B4,  BGM_PM|BGM_SNARE},{0,    N_GS4, BGM_PM|BGM_HAT},
+    {N_FS3,N_A4,  BGM_HOLD|BGM_KICK},{0,   N_CS5, BGM_PM|BGM_HAT},
+    {N_FS3,N_FS4, BGM_PM|BGM_SNARE},{0,    0,     BGM_PM|BGM_HAT},
+};
+
+/* 6. Pocket Kaiser: Hoefisch-mittelalterlicher Tanz in D-Dorisch (32 Steps) */
+static const BgmStep k_bgm_kaiser[] = {
+    {N_D3, N_D5,  BGM_HOLD|BGM_KICK},{0,   N_E5,  BGM_PM|BGM_HAT},
+    {N_A3, N_F5,  BGM_PM|BGM_SNARE}, {0,   N_G5,  BGM_PM|BGM_HAT},
+    {N_C3, N_E5,  BGM_HOLD|BGM_KICK},{0,   N_D5,  BGM_PM|BGM_HAT},
+    {N_G3, N_C5,  BGM_PM|BGM_SNARE}, {0,   N_A4,  BGM_PM|BGM_HAT},
+    {N_D3, N_B4,  BGM_HOLD|BGM_KICK},{0,   N_C5,  BGM_PM|BGM_HAT},
+    {N_A3, N_D5,  BGM_HOLD|BGM_SNARE},{0,  N_E5,  BGM_PM|BGM_HAT},
+    {N_G3, N_D5,  BGM_PM|BGM_KICK},  {0,   N_B4,  BGM_PM|BGM_HAT},
+    {N_D3, N_A4,  BGM_HOLD|BGM_SNARE},{0,  0,     BGM_PM|BGM_HAT},
+    {N_F3, N_A5,  BGM_HOLD|BGM_KICK},{0,   N_G5,  BGM_PM|BGM_HAT},
+    {N_C3, N_F5,  BGM_PM|BGM_SNARE}, {0,   N_E5,  BGM_PM|BGM_HAT},
+    {N_G3, N_D5,  BGM_HOLD|BGM_KICK},{0,   N_E5,  BGM_PM|BGM_HAT},
+    {N_D3, N_F5,  BGM_HOLD|BGM_SNARE},{0,  N_D5,  BGM_PM|BGM_HAT},
+    {N_C3, N_E5,  BGM_PM|BGM_KICK},  {0,   N_C5,  BGM_PM|BGM_HAT},
+    {N_G3, N_D5,  BGM_PM|BGM_SNARE}, {0,   N_B4,  BGM_PM|BGM_HAT},
+    {N_A3, N_CS5, BGM_HOLD|BGM_KICK},{0,   N_E5,  BGM_PM|BGM_HAT},
+    {N_D3, N_D5,  BGM_HOLD|BGM_SNARE},{0,  0,     BGM_PM|BGM_HAT},
+};
+
+/* 7. Tavernen-Puck: Flottes E-Moll Arcade-Riff (32 Steps) */
+static const BgmStep k_bgm_puck[] = {
+    {N_E3, N_E5,  BGM_PM|BGM_KICK}, {N_E3, N_G5,  BGM_PM|BGM_HAT},
+    {N_E3, N_B5,  BGM_PM|BGM_SNARE},{N_E3, N_G5,  BGM_PM|BGM_HAT},
+    {N_C3, N_A5,  BGM_PM|BGM_KICK}, {N_C3, N_G5,  BGM_PM|BGM_HAT},
+    {N_C3, N_E5,  BGM_PM|BGM_SNARE},{N_C3, N_C5,  BGM_PM|BGM_HAT},
+    {N_D3, N_FS5, BGM_PM|BGM_KICK}, {N_D3, N_A5,  BGM_PM|BGM_HAT},
+    {N_D3, N_G5,  BGM_PM|BGM_SNARE},{N_D3, N_FS5, BGM_PM|BGM_HAT},
+    {N_B3, N_E5,  BGM_PM|BGM_KICK}, {N_B3, N_DS5, BGM_PM|BGM_HAT},
+    {N_B3, N_FS5, BGM_PM|BGM_SNARE},{N_B3, N_B4,  BGM_PM|BGM_HAT},
+    {N_E3, N_G5,  BGM_PM|BGM_KICK}, {N_E3, N_E5,  BGM_PM|BGM_HAT},
+    {N_G3, N_B5,  BGM_PM|BGM_SNARE},{N_G3, N_A5,  BGM_PM|BGM_HAT},
+    {N_A3, N_G5,  BGM_PM|BGM_KICK}, {N_A3, N_E5,  BGM_PM|BGM_HAT},
+    {N_A3, N_A5,  BGM_PM|BGM_SNARE},{N_A3, N_G5,  BGM_PM|BGM_HAT},
+    {N_C3, N_FS5, BGM_PM|BGM_KICK}, {N_C3, N_E5,  BGM_PM|BGM_HAT},
+    {N_D3, N_D5,  BGM_PM|BGM_SNARE},{N_D3, N_FS5, BGM_PM|BGM_HAT},
+    {N_E3, N_E5,  BGM_HOLD|BGM_KICK},{N_E3, N_B4, BGM_PM|BGM_HAT},
+    {N_B3, N_DS5, BGM_PM|BGM_SNARE},{N_E3, N_E5,  BGM_PM|BGM_HAT},
+};
+
+/* 8. Schwert-Spott: Piratiger A-Moll Shanty-Jig (32 Steps) */
+static const BgmStep k_bgm_duel[] = {
+    {N_A3, N_E5,  BGM_PM|BGM_KICK}, {0,    N_A4,  BGM_PM|BGM_HAT},
+    {N_A3, N_C5,  BGM_PM|BGM_SNARE},{0,    N_E5,  BGM_PM|BGM_HAT},
+    {N_G3, N_D5,  BGM_PM|BGM_KICK}, {0,    N_B4,  BGM_PM|BGM_HAT},
+    {N_G3, N_G4,  BGM_PM|BGM_SNARE},{0,    N_D5,  BGM_PM|BGM_HAT},
+    {N_F3, N_C5,  BGM_PM|BGM_KICK}, {0,    N_A4,  BGM_PM|BGM_HAT},
+    {N_F3, N_F5,  BGM_PM|BGM_SNARE},{0,    N_E5,  BGM_PM|BGM_HAT},
+    {N_E3, N_D5,  BGM_PM|BGM_KICK}, {0,    N_C5,  BGM_PM|BGM_HAT},
+    {N_E3, N_B4,  BGM_HOLD|BGM_SNARE},{0,  N_GS4, BGM_PM|BGM_HAT},
+    {N_A3, N_A5,  BGM_PM|BGM_KICK}, {0,    N_G5,  BGM_PM|BGM_HAT},
+    {N_C3, N_E5,  BGM_PM|BGM_SNARE},{0,    N_C5,  BGM_PM|BGM_HAT},
+    {N_G3, N_D5,  BGM_PM|BGM_KICK}, {0,    N_E5,  BGM_PM|BGM_HAT},
+    {N_D3, N_F5,  BGM_PM|BGM_SNARE},{0,    N_D5,  BGM_PM|BGM_HAT},
+    {N_F3, N_E5,  BGM_PM|BGM_KICK}, {0,    N_C5,  BGM_PM|BGM_HAT},
+    {N_G3, N_B4,  BGM_PM|BGM_SNARE},{0,    N_D5,  BGM_PM|BGM_HAT},
+    {N_E3, N_GS5, BGM_PM|BGM_KICK}, {0,    N_E5,  BGM_PM|BGM_HAT},
+    {N_A3, N_A5,  BGM_HOLD|BGM_SNARE},{0,  0,     BGM_PM|BGM_HAT},
+};
+
+/* 9. Mini-Goblins: Verspieltes Puzzle-Chiptune (32 Steps) */
+static const BgmStep k_bgm_goblins[] = {
+    {N_C3, N_C5,  BGM_PM|BGM_KICK}, {0,    N_E5,  BGM_PM|BGM_HAT},
+    {N_G3, N_G5,  BGM_PM|BGM_SNARE},{0,    N_E5,  BGM_PM|BGM_HAT},
+    {N_A3, N_A5,  BGM_PM|BGM_KICK}, {0,    N_G5,  BGM_PM|BGM_HAT},
+    {N_E3, N_E5,  BGM_PM|BGM_SNARE},{0,    N_C5,  BGM_PM|BGM_HAT},
+    {N_F3, N_F5,  BGM_PM|BGM_KICK}, {0,    N_A5,  BGM_PM|BGM_HAT},
+    {N_C3, N_G5,  BGM_PM|BGM_SNARE},{0,    N_F5,  BGM_PM|BGM_HAT},
+    {N_G3, N_D5,  BGM_PM|BGM_KICK}, {0,    N_F5,  BGM_PM|BGM_HAT},
+    {N_G3, N_G5,  BGM_PM|BGM_SNARE},{0,    N_B4,  BGM_PM|BGM_HAT},
+    {N_C3, N_E5,  BGM_PM|BGM_KICK}, {0,    N_C5,  BGM_PM|BGM_HAT},
+    {N_A3, N_A4,  BGM_PM|BGM_SNARE},{0,    N_E5,  BGM_PM|BGM_HAT},
+    {N_F3, N_D5,  BGM_PM|BGM_KICK}, {0,    N_F5,  BGM_PM|BGM_HAT},
+    {N_G3, N_E5,  BGM_PM|BGM_SNARE},{0,    N_D5,  BGM_PM|BGM_HAT},
+    {N_C3, N_G5,  BGM_PM|BGM_KICK}, {0,    N_A5,  BGM_PM|BGM_HAT},
+    {N_F3, N_C6,  BGM_PM|BGM_SNARE},{0,    N_A5,  BGM_PM|BGM_HAT},
+    {N_G3, N_G5,  BGM_PM|BGM_KICK}, {0,    N_B4,  BGM_PM|BGM_HAT},
+    {N_C3, N_C5,  BGM_HOLD|BGM_SNARE},{0,  0,     BGM_PM|BGM_HAT},
+};
+
+/* 10. Neigungs-Pong: Treibendes G-Moll Synth-Pong (32 Steps) */
+static const BgmStep k_bgm_tiltpong[] = {
+    {N_G3, N_G5,  BGM_PM|BGM_KICK}, {N_G3, N_AS5, BGM_PM|BGM_HAT},
+    {N_G3, N_G5,  BGM_PM|BGM_SNARE},{N_G3, N_D5,  BGM_PM|BGM_HAT},
+    {N_DS3,N_DS5, BGM_PM|BGM_KICK}, {N_DS3,N_G5,  BGM_PM|BGM_HAT},
+    {N_DS3,N_AS5, BGM_PM|BGM_SNARE},{N_DS3,N_G5,  BGM_PM|BGM_HAT},
+    {N_F3, N_F5,  BGM_PM|BGM_KICK}, {N_F3, N_A5,  BGM_PM|BGM_HAT},
+    {N_F3, N_C6,  BGM_PM|BGM_SNARE},{N_F3, N_A5,  BGM_PM|BGM_HAT},
+    {N_D3, N_D5,  BGM_PM|BGM_KICK}, {N_D3, N_FS5, BGM_PM|BGM_HAT},
+    {N_D3, N_A5,  BGM_PM|BGM_SNARE},{N_D3, N_D5,  BGM_PM|BGM_HAT},
+    {N_G3, N_AS5, BGM_PM|BGM_KICK}, {N_G3, N_A5,  BGM_PM|BGM_HAT},
+    {N_G3, N_G5,  BGM_PM|BGM_SNARE},{N_G3, N_F5,  BGM_PM|BGM_HAT},
+    {N_C3, N_DS5, BGM_PM|BGM_KICK}, {N_C3, N_G5,  BGM_PM|BGM_HAT},
+    {N_C3, N_C6,  BGM_PM|BGM_SNARE},{N_C3, N_AS5, BGM_PM|BGM_HAT},
+    {N_D3, N_A5,  BGM_PM|BGM_KICK}, {N_D3, N_G5,  BGM_PM|BGM_HAT},
+    {N_D3, N_FS5, BGM_PM|BGM_SNARE},{N_D3, N_D5,  BGM_PM|BGM_HAT},
+    {N_G3, N_G5,  BGM_HOLD|BGM_KICK},{N_G3, N_D5, BGM_PM|BGM_HAT},
+    {N_D3, N_FS5, BGM_PM|BGM_SNARE},{N_G3, N_G5,  BGM_PM|BGM_HAT},
+};
+
+typedef struct {
+    const BgmStep *steps;
+    int len;
+    int step_ms;
+} BgmTrackDef;
+
+static const BgmTrackDef k_bgm_tracks[APP_BGM_COUNT] = {
+    {k_bgm_seq,      (int)(sizeof(k_bgm_seq) / sizeof(k_bgm_seq[0])),           188},
+    {k_bgm_dungeon,  (int)(sizeof(k_bgm_dungeon) / sizeof(k_bgm_dungeon[0])),   195},
+    {k_bgm_dice,     (int)(sizeof(k_bgm_dice) / sizeof(k_bgm_dice[0])),         220},
+    {k_bgm_magic8,   (int)(sizeof(k_bgm_magic8) / sizeof(k_bgm_magic8[0])),     250},
+    {k_bgm_maze,     (int)(sizeof(k_bgm_maze) / sizeof(k_bgm_maze[0])),         215},
+    {k_bgm_lockpick, (int)(sizeof(k_bgm_lockpick) / sizeof(k_bgm_lockpick[0])), 185},
+    {k_bgm_kaiser,   (int)(sizeof(k_bgm_kaiser) / sizeof(k_bgm_kaiser[0])),     210},
+    {k_bgm_puck,     (int)(sizeof(k_bgm_puck) / sizeof(k_bgm_puck[0])),         160},
+    {k_bgm_duel,     (int)(sizeof(k_bgm_duel) / sizeof(k_bgm_duel[0])),         165},
+    {k_bgm_goblins,  (int)(sizeof(k_bgm_goblins) / sizeof(k_bgm_goblins[0])),   175},
+    {k_bgm_tiltpong, (int)(sizeof(k_bgm_tiltpong) / sizeof(k_bgm_tiltpong[0])), 160},
+};
+
 static float s_bgm_g1_ph = 0.0f;
 static float s_bgm_g2_ph = 0.0f;
 static float s_bgm_lead_ph = 0.0f;
@@ -210,6 +432,7 @@ static void save_audio_nvs(void) {
     if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
         (void)nvs_set_u8(h, NVS_KEY, (uint8_t)s_enabled);
         (void)nvs_set_u8(h, NVS_KEY_VOL, (uint8_t)s_vol);
+        (void)nvs_set_u8(h, NVS_KEY_BGM, (uint8_t)s_music_enabled);
         (void)nvs_commit(h);
         nvs_close(h);
     }
@@ -471,12 +694,12 @@ static void render_sfx(AppSfx sfx) {
     write_silence_ms(16);
 }
 
-static void render_bgm_step(int step_idx) {
-    if (!s_spk || step_idx < 0 || step_idx >= BGM_LEN) {
+static void render_bgm_step(const BgmTrackDef *tr, int step_idx) {
+    if (!s_spk || !tr || step_idx < 0 || step_idx >= tr->len) {
         return;
     }
-    const BgmStep *st = &k_bgm_seq[step_idx];
-    const int total = (AUDIO_SR * BGM_STEP_MS) / 1000;
+    const BgmStep *st = &tr->steps[step_idx];
+    const int total = (AUDIO_SR * tr->step_ms) / 1000;
     const int attack = (AUDIO_SR * 3) / 1000;
     const int pm = (st->flags & BGM_PM) ? 1 : 0;
     const int hold = (st->flags & BGM_HOLD) ? 1 : 0;
@@ -501,7 +724,7 @@ static void render_bgm_step(int step_idx) {
             (void)esp_codec_dev_set_out_vol(s_spk, vol_to_hw(s_vol));
         }
 
-        int abort_now = (!s_bgm_wanted || !s_enabled || s_vol <= 0 ||
+        int abort_now = (!s_bgm_wanted || !s_music_enabled || !s_enabled || s_vol <= 0 ||
                          (s_q && uxQueueMessagesWaiting(s_q) > 0)) ? 1 : 0;
         int n = total - done;
         if (n > AUDIO_CHUNK) {
@@ -628,7 +851,7 @@ static void render_bgm_step(int step_idx) {
         done += n;
 
         if (abort_now) {
-            if (!s_bgm_wanted || !s_enabled || s_vol <= 0) {
+            if (!s_bgm_wanted || !s_music_enabled || !s_enabled || s_vol <= 0) {
                 write_silence_ms(12);
             }
             return;
@@ -639,7 +862,7 @@ static void render_bgm_step(int step_idx) {
 static void audio_task(void *arg) {
     (void)arg;
     for (;;) {
-        if (s_bgm_wanted && s_enabled && s_vol > 0 && s_spk) {
+        if (s_bgm_wanted && s_music_enabled && s_enabled && s_vol > 0 && s_spk) {
             AppSfx sfx = APP_SFX_NONE;
             if (xQueueReceive(s_q, &sfx, 0) == pdTRUE) {
                 if (sfx == APP_SFX_NONE) {
@@ -649,13 +872,21 @@ static void audio_task(void *arg) {
                 render_sfx(sfx);
                 continue;
             }
+            int ti = s_bgm_track;
+            if (ti < 0 || ti >= APP_BGM_COUNT) {
+                ti = APP_BGM_MENU;
+            }
+            const BgmTrackDef *tr = &k_bgm_tracks[ti];
             if (s_bgm_reset) {
                 s_bgm_reset = 0;
                 s_bgm_step = 0;
             }
+            if (s_bgm_step >= tr->len) {
+                s_bgm_step = 0;
+            }
             apply_vol_and_unmute();
-            render_bgm_step(s_bgm_step);
-            s_bgm_step = (s_bgm_step + 1) % BGM_LEN;
+            render_bgm_step(tr, s_bgm_step);
+            s_bgm_step = (s_bgm_step + 1) % tr->len;
             continue;
         }
 
@@ -687,6 +918,10 @@ void app_audio_init(void) {
         if (nvs_get_u8(h, NVS_KEY_VOL, &vol) == ESP_OK && vol <= 100) {
             s_vol = (int)vol;
         }
+        uint8_t bgm = 1;
+        if (nvs_get_u8(h, NVS_KEY_BGM, &bgm) == ESP_OK) {
+            s_music_enabled = bgm ? 1 : 0;
+        }
         nvs_close(h);
     }
 
@@ -715,15 +950,15 @@ void app_audio_init(void) {
     if (s_q) {
         xTaskCreatePinnedToCore(audio_task, "app_sfx", 4096, NULL, 6, NULL, 1);
     }
-    ESP_LOGI(TAG, "Audio bereit (ES8311 @ %d Hz, Vol %d%%, Ton=%s)",
-             AUDIO_SR, s_vol, s_enabled ? "AN" : "AUS");
+    ESP_LOGI(TAG, "Audio bereit (ES8311 @ %d Hz, Vol %d%%, Ton=%s, Musik=%s)",
+             AUDIO_SR, s_vol, s_enabled ? "AN" : "AUS", s_music_enabled ? "AN" : "AUS");
 }
 
 void app_audio_play(AppSfx sfx) {
     if (!s_enabled || s_vol <= 0 || !s_q || !s_spk || sfx == APP_SFX_NONE) {
         return;
     }
-    if (sfx == APP_SFX_CLICK && s_bgm_wanted) {
+    if (sfx == APP_SFX_CLICK && s_bgm_wanted && s_music_enabled) {
         s_click_trigger = 1;
         return;
     }
@@ -801,6 +1036,26 @@ int app_audio_volume_step(int delta_pct) {
     return next;
 }
 
+int app_audio_is_music_enabled(void) {
+    return s_music_enabled ? 1 : 0;
+}
+
+void app_audio_set_music_enabled(int on) {
+    s_music_enabled = on ? 1 : 0;
+    save_audio_nvs();
+    if (s_music_enabled && s_bgm_wanted) {
+        s_bgm_duck = 0.0f;
+        audio_wake();
+    }
+    ESP_LOGI(TAG, "Musik %s", s_music_enabled ? "AN" : "AUS");
+}
+
+int app_audio_toggle_music(void) {
+    app_audio_set_music_enabled(!s_music_enabled);
+    app_audio_play(APP_SFX_CLICK);
+    return app_audio_is_music_enabled();
+}
+
 void app_audio_set_music(int on) {
     int want = on ? 1 : 0;
     if (want && !s_bgm_wanted) {
@@ -813,8 +1068,23 @@ void app_audio_set_music(int on) {
     }
 }
 
+void app_audio_set_music_track(AppBgmTrack track) {
+    int ti = (int)track;
+    if (ti < 0 || ti >= APP_BGM_COUNT) {
+        ti = APP_BGM_MENU;
+    }
+    if (s_bgm_track != ti) {
+        s_bgm_track = ti;
+        s_bgm_reset = 1;
+        s_bgm_duck = 0.0f;
+        if (s_bgm_wanted && s_music_enabled) {
+            audio_wake();
+        }
+    }
+}
+
 int app_audio_is_music_active(void) {
-    return (s_bgm_wanted && s_enabled && s_vol > 0) ? 1 : 0;
+    return (s_bgm_wanted && s_music_enabled && s_enabled && s_vol > 0) ? 1 : 0;
 }
 
 void app_audio_set_music_duck(int pct) {
