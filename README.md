@@ -1,5 +1,7 @@
 # Pocket D20
 
+**Deutsch** | [English](README.en.md)
+
 Eine spielbare **Fantasy- & Tabletop-Suite** für das **Waveshare ESP32-S3-Touch-AMOLED-1.75** (rundes 466×466 AMOLED-Touchdisplay) auf Basis von ESP-IDF v5.5 und LVGL 9.
 
 ## Web-Flasher (Direkt im Browser flashen)
