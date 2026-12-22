@@ -14,7 +14,13 @@ typedef enum {
     APP_SFX_POTION,
     APP_SFX_COINS,
     APP_SFX_LEVEL_UP,
-    APP_SFX_GAME_OVER
+    APP_SFX_GAME_OVER,
+    APP_SFX_WALL_BUMP,
+    APP_SFX_TRAP,
+    APP_SFX_PORTAL,
+    APP_SFX_LOCK_PIN,
+    APP_SFX_LOCK_BREAK,
+    APP_SFX_LOCK_OPEN
 } AppSfx;
 
 /* Initialisiert NVS-Tonstatus, ES8311-Codec (I2S) und den FreeRTOS-Audio-Task. */
@@ -26,3 +32,8 @@ void app_audio_play(AppSfx sfx);
 int app_audio_is_enabled(void);
 void app_audio_set_enabled(int on);
 int app_audio_toggle(void);
+
+/* Lautstaerke in Prozent (0..100, Standard 60), dauerhaft in NVS gespeichert. */
+int app_audio_get_volume(void);
+void app_audio_set_volume(int pct);
+int app_audio_volume_step(int delta_pct);
