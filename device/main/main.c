@@ -15,6 +15,7 @@
 
 #include "tami/sim.h"
 #include "persist.h"
+#include "pmic_axp2101.h"
 #include "ui.h"
 
 #include <stdio.h>
@@ -42,6 +43,7 @@ enum {
     CMD_ROSTER,
     CMD_WAKE,
     CMD_WHELP,
+    CMD_BAT,
     CMD_HELP
 };
 
@@ -122,12 +124,15 @@ static int cmd_kind(const char *w) {
     if (!strcmp(w, "whelp")) {
         return CMD_WHELP;
     }
+    if (!strcmp(w, "bat")) {
+        return CMD_BAT;
+    }
     return 0;
 }
 
 static void print_help(void) {
     printf("tami usb: rate N | auto | tick N | hours N | status | story | log | feed | pep | camp | "
-           "bandage | field NAME | hatch PEOPLE CALLING | roster | wake N | whelp | wipe\n");
+           "bandage | field NAME | hatch PEOPLE CALLING | roster | wake N | whelp | bat | wipe\n");
 }
 
 static void print_status(int rate) {
@@ -406,11 +411,23 @@ static void handle_cmd(const tami_cmd_t *c, int rate) {
         printf("whelp %s\n", s_adv.given_name);
         print_status(current_rate());
         return;
+    case CMD_BAT: {
+        PmicBatteryInfo info = {0};
+        if (pmic_axp2101_read(&info)) {
+            printf("bat=%d vbus=%d chg=%d vbat=%umV pct=%d%%\n",
+                   info.bat_present ? 1 : 0, info.vbus_good ? 1 : 0,
+                   info.charging ? 1 : 0, (unsigned)info.voltage_mv, info.percent);
+        } else {
+            printf("pmic not ready\n");
+        }
+        return;
+    }
     default:
         break;
     }
     if (c->kind != CMD_RATE && c->kind != CMD_AUTO && c->kind != CMD_STATUS &&
-        c->kind != CMD_STORY && c->kind != CMD_LOG && c->kind != CMD_HELP) {
+        c->kind != CMD_STORY && c->kind != CMD_LOG && c->kind != CMD_BAT &&
+        c->kind != CMD_HELP) {
         persist_now();
     }
 }

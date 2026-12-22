@@ -701,6 +701,7 @@ static void trigger_ask(M8Src src) {
     if (!s_active || s_st == M8_ST_CHURN || s_st == M8_ST_RISE) {
         return;
     }
+    app_host_notify_activity();
     uint32_t now = now_ms();
     s_src = src;
     if (src != M8_SRC_MODE) {
@@ -817,7 +818,7 @@ static void poll_imu(uint32_t now) {
 
 static void on_m8_timer(lv_timer_t *tm) {
     (void)tm;
-    if (!s_active) {
+    if (!s_active || app_host_is_screen_off()) {
         return;
     }
 

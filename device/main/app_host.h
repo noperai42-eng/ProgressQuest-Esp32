@@ -24,6 +24,8 @@ typedef struct {
 /* Gemeinsame Host-Helfer (immer LV_EVENT_PRESSED fuer Touch-Buttons) */
 void app_host_return_home(void);
 void app_host_refresh_lang(void);
+void app_host_notify_activity(void);
+int app_host_is_screen_off(void);
 void app_set_hidden(lv_obj_t *o, int hide);
 void app_set_img(lv_obj_t *o, const lv_image_dsc_t *src, int show);
 void app_set_btn_text(lv_obj_t *btn, const char *txt);

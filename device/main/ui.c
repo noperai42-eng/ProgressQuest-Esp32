@@ -4,12 +4,14 @@
 #include "app_host.h"
 #include "app_lang.h"
 #include "art.h"
+#include "bsp/display.h"
 #include "dice_app.h"
 #include "driver/gpio.h"
 #include "dungeon_app.h"
 #include "esp_log.h"
 #include "lvgl.h"
 #include "magic8_app.h"
+#include "pmic_axp2101.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -26,6 +28,19 @@ static const AppDesc *const k_apps[] = {
 #define APP_COUNT ((int)(sizeof(k_apps) / sizeof(k_apps[0])))
 #define LAUNCHER_PAGE_SIZE 3
 #define BOOT_HOLD_TICKS 10 /* 10 * 80ms = ~800ms langes Druecken fuer Zurueck */
+
+#define SCREEN_DIM_MS      60000u
+#define SCREEN_OFF_MS      180000u
+#define BRIGHTNESS_ACTIVE  100
+#define BRIGHTNESS_DIM     20
+#define BRIGHTNESS_OFF     0
+#define BAT_POLL_TICKS     25 /* 25 * 80ms = 2.0s */
+
+typedef enum {
+    PWR_ON = 0,
+    PWR_DIM = 1,
+    PWR_OFF = 2
+} ScreenPwrState;
 
 static AppHostCtx s_ctx;
 static int s_active_app = -1; /* -1 = Hauptmenue */
@@ -50,6 +65,18 @@ static lv_obj_t *s_page_next_btn;
 
 /* Globaler Zurueck-Button fuer aktive Apps */
 static lv_obj_t *s_back_btn;
+
+/* Globale Akku-Anzeige (Pill auf Root-Screen) */
+static lv_obj_t *s_bat_pill;
+static lv_obj_t *s_bat_body;
+static lv_obj_t *s_bat_nub;
+static lv_obj_t *s_bat_fill;
+static lv_obj_t *s_bat_lab;
+static int s_bat_poll_ticks = 0;
+
+/* Display-Ruhezustand & Touch-Wake-Overlay */
+static lv_obj_t *s_wake_overlay;
+static ScreenPwrState s_pwr_state = PWR_ON;
 
 /* Host-Timer & BOOT-Longpress-Erkennung */
 static lv_timer_t *s_host_tm;
@@ -159,6 +186,144 @@ lv_obj_t *app_make_btn(lv_obj_t *parent, const char *txt, lv_event_cb_t cb, void
 }
 
 /* ============================================================================
+ * AKKU-UI & DISPLAY-ENERGIEZUSTAND
+ * ========================================================================== */
+
+static void update_battery_ui(void) {
+    if (!s_bat_pill || !s_bat_lab || !s_bat_fill || !s_bat_body || !s_bat_nub) {
+        return;
+    }
+
+    PmicBatteryInfo info = {0};
+    if (!pmic_axp2101_ready() || !pmic_axp2101_read(&info)) {
+        lv_color_t grey = lv_color_make(148, 142, 152);
+        app_set_hidden(s_bat_fill, 1);
+        lv_obj_set_style_border_color(s_bat_pill, grey, 0);
+        lv_obj_set_style_border_color(s_bat_body, grey, 0);
+        lv_obj_set_style_bg_color(s_bat_nub, grey, 0);
+        lv_obj_set_style_text_color(s_bat_lab, grey, 0);
+        lv_label_set_text(s_bat_lab, "--%");
+        return;
+    }
+
+    if (!info.bat_present) {
+        lv_color_t usb_col = lv_color_make(160, 200, 220);
+        app_set_hidden(s_bat_fill, 1);
+        lv_obj_set_style_border_color(s_bat_pill, usb_col, 0);
+        lv_obj_set_style_border_color(s_bat_body, usb_col, 0);
+        lv_obj_set_style_bg_color(s_bat_nub, usb_col, 0);
+        lv_obj_set_style_text_color(s_bat_lab, usb_col, 0);
+        lv_label_set_text(s_bat_lab, "USB");
+        return;
+    }
+
+    int pct = info.percent;
+    if (pct < 0) {
+        pct = 0;
+    } else if (pct > 100) {
+        pct = 100;
+    }
+
+    int fill_w = (pct * 14 + 50) / 100;
+    if (pct > 0 && fill_w < 1) {
+        fill_w = 1;
+    }
+    if (fill_w > 14) {
+        fill_w = 14;
+    }
+
+    lv_color_t fill_col;
+    lv_color_t frame_col = lv_color_make(190, 160, 96);
+    lv_color_t txt_col = lv_color_make(240, 232, 212);
+
+    if (info.charging) {
+        fill_col = lv_color_make(96, 224, 255);
+        frame_col = fill_col;
+        txt_col = fill_col;
+    } else if (pct > 50) {
+        fill_col = lv_color_make(96, 214, 118);
+    } else if (pct > 20) {
+        fill_col = lv_color_make(255, 196, 72);
+    } else {
+        fill_col = lv_color_make(240, 76, 76);
+        frame_col = fill_col;
+        txt_col = fill_col;
+    }
+
+    lv_obj_set_width(s_bat_fill, fill_w);
+    lv_obj_set_style_bg_color(s_bat_fill, fill_col, 0);
+    app_set_hidden(s_bat_fill, fill_w <= 0);
+    lv_obj_set_style_border_color(s_bat_pill, frame_col, 0);
+    lv_obj_set_style_border_color(s_bat_body, frame_col, 0);
+    lv_obj_set_style_bg_color(s_bat_nub, frame_col, 0);
+    lv_obj_set_style_text_color(s_bat_lab, txt_col, 0);
+
+    char buf[12];
+    if (info.charging && pct < 100) {
+        snprintf(buf, sizeof(buf), "%d%%+", pct);
+    } else {
+        snprintf(buf, sizeof(buf), "%d%%", pct);
+    }
+    lv_label_set_text(s_bat_lab, buf);
+}
+
+static void screen_set_state(ScreenPwrState next) {
+    if (next == s_pwr_state) {
+        return;
+    }
+    ScreenPwrState prev = s_pwr_state;
+    s_pwr_state = next;
+
+    if (next == PWR_ON) {
+        app_set_hidden(s_wake_overlay, 1);
+        (void)bsp_display_brightness_set(BRIGHTNESS_ACTIVE);
+        s_boot_hold_ticks = 0;
+        s_boot_hold_fired = 0;
+        if (prev == PWR_OFF) {
+            update_battery_ui();
+            s_bat_poll_ticks = 0;
+        }
+        ESP_LOGI(TAG, "Display: ON (%d%%)", BRIGHTNESS_ACTIVE);
+    } else if (next == PWR_DIM) {
+        app_set_hidden(s_wake_overlay, 1);
+        (void)bsp_display_brightness_set(BRIGHTNESS_DIM);
+        ESP_LOGI(TAG, "Display: DIM (%d%%)", BRIGHTNESS_DIM);
+    } else {
+        app_set_hidden(s_wake_overlay, 0);
+        if (s_wake_overlay) {
+            lv_obj_move_foreground(s_wake_overlay);
+        }
+        (void)bsp_display_brightness_set(BRIGHTNESS_OFF);
+        s_boot_hold_ticks = 0;
+        s_boot_hold_fired = 0;
+        ESP_LOGI(TAG, "Display: OFF");
+    }
+}
+
+void app_host_notify_activity(void) {
+    lv_display_t *disp = lv_display_get_default();
+    if (disp) {
+        lv_display_trigger_activity(disp);
+    }
+    if (s_pwr_state == PWR_DIM) {
+        screen_set_state(PWR_ON);
+    }
+}
+
+int app_host_is_screen_off(void) {
+    return (s_pwr_state == PWR_OFF) ? 1 : 0;
+}
+
+static void on_wake_overlay_press(lv_event_t *e) {
+    (void)e;
+    lv_display_t *disp = lv_display_get_default();
+    if (disp) {
+        lv_display_trigger_activity(disp);
+    }
+    screen_set_state(PWR_ON);
+}
+
+/* ============================================================================
  * LAUNCHER-LOGIK & NAVIGATION
  * ========================================================================== */
 
@@ -168,6 +333,14 @@ static void render_launcher(void) {
     app_set_hidden(s_lang_btn, !in_home);
     app_set_hidden(s_snd_btn, !in_home);
     app_set_hidden(s_back_btn, in_home);
+
+    if (in_home) {
+        lv_obj_align(s_bat_pill, LV_ALIGN_TOP_MID, 0, 12);
+    } else {
+        lv_obj_set_size(s_back_btn, 74, 24);
+        lv_obj_align(s_back_btn, LV_ALIGN_TOP_MID, -36, 20);
+        lv_obj_align(s_bat_pill, LV_ALIGN_TOP_MID, 40, 20);
+    }
 
     /* Alle Texte an die globale Sprache anpassen */
     lv_label_set_text(s_home_sub_lab, app_tr("Hauptmenue", "Main Menu"));
@@ -223,6 +396,11 @@ static void render_launcher(void) {
         app_style_btn(s_page_prev_btn, s_page > 0 ? 0 : 3);
         app_style_btn(s_page_next_btn, (s_page + 1 < total_pages) ? 0 : 3);
     }
+
+    if (s_pwr_state != PWR_OFF) {
+        lv_obj_move_foreground(s_back_btn);
+        lv_obj_move_foreground(s_bat_pill);
+    }
 }
 
 static void launch_app(int idx) {
@@ -238,7 +416,10 @@ static void launch_app(int idx) {
     if (k_apps[idx]->enter) {
         k_apps[idx]->enter();
     }
-    lv_obj_move_foreground(s_back_btn);
+    if (s_pwr_state != PWR_OFF) {
+        lv_obj_move_foreground(s_back_btn);
+        lv_obj_move_foreground(s_bat_pill);
+    }
     ESP_LOGI(TAG, "App gestartet: %s", k_apps[idx]->id);
 }
 
@@ -316,9 +497,33 @@ static void on_back_btn(lv_event_t *e) {
 static void on_host_timer(lv_timer_t *tm) {
     (void)tm;
 
+    if (s_pwr_state == PWR_OFF) {
+        return;
+    }
+
+    lv_display_t *disp = lv_display_get_default();
+    uint32_t inactive = disp ? lv_display_get_inactive_time(disp) : 0u;
+
+    if (s_pwr_state == PWR_DIM) {
+        if (inactive < SCREEN_DIM_MS) {
+            screen_set_state(PWR_ON);
+        } else if (inactive >= SCREEN_OFF_MS) {
+            screen_set_state(PWR_OFF);
+            return;
+        }
+    } else {
+        if (inactive >= SCREEN_OFF_MS) {
+            screen_set_state(PWR_OFF);
+            return;
+        } else if (inactive >= SCREEN_DIM_MS) {
+            screen_set_state(PWR_DIM);
+        }
+    }
+
     /* Langes Druecken der BOOT-Taste (GPIO0, active low) -> zurueck ins Hauptmenue */
     int boot_down = (gpio_get_level(GPIO_NUM_0) == 0);
     if (boot_down) {
+        app_host_notify_activity();
         if (s_boot_hold_ticks < BOOT_HOLD_TICKS) {
             s_boot_hold_ticks++;
         }
@@ -330,6 +535,12 @@ static void on_host_timer(lv_timer_t *tm) {
     } else {
         s_boot_hold_ticks = 0;
         s_boot_hold_fired = 0;
+    }
+
+    s_bat_poll_ticks++;
+    if (s_bat_poll_ticks >= BAT_POLL_TICKS) {
+        s_bat_poll_ticks = 0;
+        update_battery_ui();
     }
 
     if (s_active_app >= 0 && s_active_app < APP_COUNT && k_apps[s_active_app]->tick) {
@@ -348,6 +559,7 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
 
     app_lang_init();
     app_audio_init();
+    (void)pmic_axp2101_init();
 
     lv_obj_t *scr = lv_screen_active();
     lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
@@ -376,7 +588,7 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
     app_set_img(s_home_bg, tami_art_portal_void(), 1);
 
     s_home_title_chip = app_make_chip(s_home_layer, 1);
-    lv_obj_align(s_home_title_chip, LV_ALIGN_TOP_MID, 0, 28);
+    lv_obj_align(s_home_title_chip, LV_ALIGN_TOP_MID, 0, 38);
     lv_obj_t *tlab = lv_label_create(s_home_title_chip);
     lv_label_set_text(tlab, "POCKET D20");
     lv_obj_set_style_text_color(tlab, lv_color_make(255, 224, 132), 0);
@@ -384,7 +596,7 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
     lv_obj_center(tlab);
 
     s_home_sub_chip = app_make_chip(s_home_layer, 0);
-    lv_obj_align(s_home_sub_chip, LV_ALIGN_TOP_MID, 0, 70);
+    lv_obj_align(s_home_sub_chip, LV_ALIGN_TOP_MID, 0, 76);
     s_home_sub_lab = lv_label_create(s_home_sub_chip);
     lv_obj_set_style_text_color(s_home_sub_lab, lv_color_make(235, 224, 198), 0);
     lv_obj_set_style_text_font(s_home_sub_lab, &lv_font_montserrat_14, 0);
@@ -466,8 +678,8 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
 
     /* Globaler kleiner Zurueck-Button oben mittig */
     s_back_btn = app_make_btn(scr, "< Menue", on_back_btn, NULL);
-    lv_obj_set_size(s_back_btn, 88, 26);
-    lv_obj_align(s_back_btn, LV_ALIGN_TOP_MID, 0, 16);
+    lv_obj_set_size(s_back_btn, 74, 24);
+    lv_obj_align(s_back_btn, LV_ALIGN_TOP_MID, -36, 20);
     lv_obj_set_style_radius(s_back_btn, 13, 0);
     lv_obj_set_style_border_width(s_back_btn, 1, 0);
     lv_obj_t *blab = lv_obj_get_child(s_back_btn, 0);
@@ -476,10 +688,87 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
     }
     app_set_hidden(s_back_btn, 1);
 
+    /* Globale Akku-Anzeige (Pill auf Root-Screen) */
+    s_bat_pill = lv_obj_create(scr);
+    lv_obj_set_size(s_bat_pill, 74, 24);
+    lv_obj_align(s_bat_pill, LV_ALIGN_TOP_MID, 0, 12);
+    lv_obj_set_style_bg_color(s_bat_pill, lv_color_make(10, 8, 14), 0);
+    lv_obj_set_style_bg_opa(s_bat_pill, LV_OPA_90, 0);
+    lv_obj_set_style_radius(s_bat_pill, 12, 0);
+    lv_obj_set_style_border_color(s_bat_pill, lv_color_make(190, 160, 96), 0);
+    lv_obj_set_style_border_width(s_bat_pill, 1, 0);
+    lv_obj_set_style_pad_all(s_bat_pill, 0, 0);
+    lv_obj_set_scrollable(s_bat_pill, false);
+    lv_obj_set_clickable(s_bat_pill, false);
+
+    s_bat_body = lv_obj_create(s_bat_pill);
+    lv_obj_set_size(s_bat_body, 18, 10);
+    lv_obj_align(s_bat_body, LV_ALIGN_LEFT_MID, 6, 0);
+    lv_obj_set_style_bg_opa(s_bat_body, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_radius(s_bat_body, 2, 0);
+    lv_obj_set_style_border_color(s_bat_body, lv_color_make(190, 160, 96), 0);
+    lv_obj_set_style_border_width(s_bat_body, 1, 0);
+    lv_obj_set_style_pad_all(s_bat_body, 0, 0);
+    lv_obj_set_scrollable(s_bat_body, false);
+    lv_obj_set_clickable(s_bat_body, false);
+
+    s_bat_nub = lv_obj_create(s_bat_pill);
+    lv_obj_set_size(s_bat_nub, 2, 4);
+    lv_obj_align(s_bat_nub, LV_ALIGN_LEFT_MID, 24, 0);
+    lv_obj_set_style_bg_color(s_bat_nub, lv_color_make(190, 160, 96), 0);
+    lv_obj_set_style_bg_opa(s_bat_nub, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(s_bat_nub, 1, 0);
+    lv_obj_set_style_border_width(s_bat_nub, 0, 0);
+    lv_obj_set_style_pad_all(s_bat_nub, 0, 0);
+    lv_obj_set_scrollable(s_bat_nub, false);
+    lv_obj_set_clickable(s_bat_nub, false);
+
+    s_bat_fill = lv_obj_create(s_bat_pill);
+    lv_obj_set_size(s_bat_fill, 14, 6);
+    lv_obj_align(s_bat_fill, LV_ALIGN_LEFT_MID, 8, 0);
+    lv_obj_set_style_bg_color(s_bat_fill, lv_color_make(96, 214, 118), 0);
+    lv_obj_set_style_bg_opa(s_bat_fill, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(s_bat_fill, 1, 0);
+    lv_obj_set_style_border_width(s_bat_fill, 0, 0);
+    lv_obj_set_style_pad_all(s_bat_fill, 0, 0);
+    lv_obj_set_scrollable(s_bat_fill, false);
+    lv_obj_set_clickable(s_bat_fill, false);
+
+    s_bat_lab = lv_label_create(s_bat_pill);
+    lv_obj_align(s_bat_lab, LV_ALIGN_RIGHT_MID, -6, 0);
+    lv_obj_set_style_text_color(s_bat_lab, lv_color_make(240, 232, 212), 0);
+    lv_obj_set_style_text_font(s_bat_lab, &lv_font_montserrat_14, 0);
+    lv_obj_set_clickable(s_bat_lab, false);
+    lv_label_set_text(s_bat_lab, "--%");
+
+    /* Vollflaechiges Touch-Wake-Overlay (ueber allen Buttons, nur sichtbar wenn OFF) */
+    s_wake_overlay = lv_obj_create(scr);
+    lv_obj_set_size(s_wake_overlay, 466, 466);
+    lv_obj_center(s_wake_overlay);
+    lv_obj_set_style_bg_color(s_wake_overlay, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(s_wake_overlay, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(s_wake_overlay, 0, 0);
+    lv_obj_set_style_radius(s_wake_overlay, 0, 0);
+    lv_obj_set_style_pad_all(s_wake_overlay, 0, 0);
+    lv_obj_set_scrollable(s_wake_overlay, false);
+    lv_obj_set_clickable(s_wake_overlay, true);
+    lv_obj_add_event_cb(s_wake_overlay, on_wake_overlay_press, LV_EVENT_PRESSED, NULL);
+    app_set_hidden(s_wake_overlay, 1);
+
+    s_pwr_state = PWR_ON;
+    s_bat_poll_ticks = 0;
     s_active_app = -1;
     s_sel_app = 0;
     s_page = 0;
+    update_battery_ui();
     render_launcher();
+    (void)bsp_display_brightness_set(BRIGHTNESS_ACTIVE);
+    {
+        lv_display_t *disp = lv_display_get_default();
+        if (disp) {
+            lv_display_trigger_activity(disp);
+        }
+    }
 
     s_host_tm = lv_timer_create(on_host_timer, 80, NULL);
     ESP_LOGI(TAG, "Launcher bereit (%d Apps, Sprache=%s)", APP_COUNT,
@@ -487,6 +776,16 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
 }
 
 void tami_ui_side_key(int dir) {
+    if (s_pwr_state == PWR_OFF) {
+        lv_display_t *disp = lv_display_get_default();
+        if (disp) {
+            lv_display_trigger_activity(disp);
+        }
+        screen_set_state(PWR_ON);
+        return;
+    }
+    app_host_notify_activity();
+
     if (s_active_app < 0) {
         /* Im Hauptmenue: BOOT (-1) waehlt naechste App, PWR (+1) startet */
         if (dir < 0 && APP_COUNT > 0) {
