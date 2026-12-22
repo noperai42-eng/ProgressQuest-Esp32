@@ -10,27 +10,32 @@ You can install the ready-to-run firmware over USB-C directly from your browser 
 
 **[https://stonerrock.github.io/Pocket-D20/](https://stonerrock.github.io/Pocket-D20/)**
 
-The static page files and the merged ESP32-S3 firmware (`pocket-d20-merged.bin`, v0.6.0) live in [`docs/`](docs/) (`docs/index.html`, `docs/manifest.json`, `docs/firmware/pocket-d20-merged.bin`).
+The static page files and the merged ESP32-S3 firmware (`pocket-d20-merged.bin`, **v1.0.0**) live in [`docs/`](docs/) (`docs/index.html`, `docs/manifest.json`, `docs/firmware/pocket-d20-merged.bin`).
 
-The firmware boots into an extensible **app launcher (`POCKET D20`)** with global **DE / EN language switching**, **synthesized audio sound effects with volume control** (via the built-in ES8311 speaker), an **AXP2101 battery indicator**, **1-min / 3-min auto-dim & sleep**, and five full apps:
+The firmware boots into an extensible **swipe carousel (`POCKET D20`)** with global **DE / EN language switching**, **synthesized audio with 11 original background music loops, music toggle & volume control** (via the built-in ES8311 speaker), an **AXP2101 battery indicator**, **real ESP32-S3 light sleep (3 min, touch-only wake)**, **save reset**, and **10 full apps**:
 
-1. **Dungeon D20** – Turn-based D&D d20 dungeon crawler (replaces the original idle simulation on the device)
+1. **Dungeon D20** – Turn-based D&D d20 dungeon crawler
 2. **Dice Bag / Würfel-Beutel** – Polyhedral tabletop dice roller (d4 to d100) with animation, highlights, and history
 3. **Magic 8-Ball** – Shake oracle powered by the built-in QMI8658 IMU with 156 bilingual answers
 4. **Catacomb Maze / Katakomben-Labyrinth** – RPG tilt maze (6 levels) powered by the QMI8658 IMU with coins, traps, potions, and best time
-5. **Lockpick Ring / Schlossknacker** – Concentric treasure-chest timing minigame with 3–5 pins, lockpicks, and NVS high score
+5. **Lockpick Ring / Schlossknacker** – Concentric treasure-chest timing minigame with 3–5 pins, time bonus, and Top-5 leaderboard
+6. **Pocket Kaiser** – Turn-based kingdom strategy with 1% tax steps, aging & mortality from age 21, and Top-5 leaderboard
+7. **Tavern Puck / Tavernen-Puck** – Rune air-hockey on a tavern table with thumb-offset paddle and fair AI
+8. **Sword Quip / Schwert-Spott** – Insult sword duel against 3 tavern rivals with 12 original DE/EN comeback pairs
+9. **Mini Goblins / Mini-Goblins** – Single-screen puzzle with 3 levels (*Bridge, Dig, Stop, Glider*)
+10. **Tilt Pong / Neigungs-Pong** – RPG ping-pong powered by the QMI8658 tilt sensor with zero calibration
 
 ---
 
 ## Apps & Features Overview
 
-### Main Menu (Launcher)
-- **Modular app-host system** ([app_host.h](device/main/app_host.h), [ui.c](device/main/ui.c)) – new apps can be added with a single entry in `k_apps[]` (automatic **3+2 paging** with `<` / `>`, neutral app tiles without permanent highlight).
+### Main Menu (Swipe Carousel)
+- **Modular app-host system** ([app_host.h](device/main/app_host.h), [ui.c](device/main/ui.c)) – new apps can be added with a single entry in `k_apps[]`. Pure **swipe navigation** (left/right) across a uniform 3-card carousel with dot indicators and **two-tap launching** (**1st tap** = gold highlight, **2nd tap** = launch).
 - **Global battery indicator (AXP2101)** ([pmic_axp2101.h](device/main/pmic_axp2101.h), [pmic_axp2101.c](device/main/pmic_axp2101.c)) – compact pill with charge bar, percentage, charging indicator (`+`), or `USB` when no battery is connected; visible in the launcher and top-right inside every app.
-- **Auto-dim & standby** – after **1 minute** of inactivity the AMOLED dims to 20%, and after **3 minutes** it turns off (wake via touch or side button with accidental-press protection).
-- **Global language switcher (`DE / EN`)** ([app_lang.h](device/main/app_lang.h), [app_lang.c](device/main/app_lang.c)) – switchable right in the launcher, applies immediately across all apps, and persists in NVS (`pocket_cfg/lang`).
-- **Volume & mute (`-` / `Vol: XX%` / `+`)** ([app_audio.h](device/main/app_audio.h), [app_audio.c](device/main/app_audio.c)) – adjustable in 20% steps (`0–100%`) directly in the launcher and saved persistently in NVS (`pocket_cfg/snd`, `pocket_cfg/vol`).
+- **Auto-dim & real ESP32-S3 light sleep** – after **1 minute** of inactivity the AMOLED dims to 20% and music ducks smoothly to ~28%; after **3 minutes** music stops and the ESP32-S3 enters **light sleep** (RAM and game state remain intact). **Wakes purely by touching the screen** (CST9217 touch IRQ `GPIO11`), with no hidden buttons required.
+- **Language, music, volume & reset** – below the carousel: **`Lang: EN/DE`** (`pocket_cfg/lang`), separate **`Music: ON/OFF`** toggle (`pocket_cfg/bgm`), **`-` / `Vol: XX%` / `+`** (`pocket_cfg/snd`, `pocket_cfg/vol`), and **`Reset`** with a confirmation modal (*Yes / No*) that erases all game saves & high scores while keeping settings intact.
 - **Navigation**: Touch input (`LV_EVENT_PRESSED`) plus side buttons (`BOOT` / `PWR`). Return to the main menu from any app via the **`< Menu` / `< Menue`** button at the top or by **holding the `BOOT` button (~800 ms)**.
+- **Persistent Top-5 leaderboards** ([highscores.h](device/main/highscores.h), [highscores.c](device/main/highscores.c)) – shared NVS module with a touch-friendly **4-letter name wheel** (`A–Z` / `0–9`) used by Lockpick Ring and Pocket Kaiser.
 
 ### 1. Dungeon D20 (`dungeon.h/.c`, `dungeon_app.h/.c`)
 - **Character creation**: 4 races (*Human, Orc, Elf, Undead*) × 4 classes (*Warrior, Ranger, Mage, Rogue*) with race/class bonuses, live stat preview (`HP / AC / +ATK`), and paper-doll preview.
@@ -62,13 +67,28 @@ Adapted from **Magic 8 Ball** (original: *Razvan Costache*, reference repo [`Sto
 
 ### 5. Lockpick Ring / Schlossknacker (`lockpick_app.h/.c`)
 - **Treasure-chest look**: Dark iron/bronze vault with up to **5 concentric lock rings** (native LVGL 9 arcs, smooth 50 Hz / 20 ms), golden sweet-spot arc, rotating marker, and central keyhole medallion with hit/break/open flash.
-- **Multi-stage timing gameplay**: Tap anywhere on the lock (or press `PWR`) as the marker crosses the golden sweet spot. Each pin and chest alternates direction & sweet-spot position, speeds up, and narrows the target zone (3 pins on chests 1–2, 4 pins on 3–4, 5 pins on chest 5+).
-- **Lockpicks & high score**: 3 lockpicks per chest; misses break a lockpick (0 = lock jammed / game over). Unlocked chests award gold including a bonus for remaining lockpicks; best gold, highest chest, and total locks picked are saved in NVS (`pocket_lock`).
-- **Sound effects**: Metallic pin-latch click, dull snap/break sound, and golden chest-unlock chime.
+- **Multi-stage timing gameplay & time bonus**: Tap anywhere on the lock (or press `PWR`) as the marker crosses the golden sweet spot. Each pin and chest alternates direction & sweet-spot position, speeds up, and narrows the target zone. Faster unlocks award up to **+25 time-bonus points** per chest (`base + time bonus`).
+- **Lockpicks & Top-5 leaderboard**: 3 lockpicks per chest; misses break a lockpick (0 = lock jammed / game over). Top-5 runs open a **4-letter name wheel** (`A–Z`/`0–9`), persisted in NVS (`pocket_lock`) and viewable via **`Top 5`**.
 
-### Synthesized Audio System (`app_audio.h/.c`)
-- Uses the built-in **ES8311 DAC** and **NS4150B amplifier** via `bsp_audio_codec_speaker_init()` (I2S1, 22050 Hz, 16-bit mono).
-- All **19 sound effects** (UI click, dice rattle, Nat 20 fanfare, Nat 1 fumble, Magic 8-Ball chime & Legendary arpeggio, hit, crit, block, potion, coins, level up, game over, wall clack, trap plop, portal chime, pin click, lockpick break, chest chime) are generated via real-time PCM synthesis in a dedicated FreeRTOS task (`app_sfx`) — no MP3/WAV files and no UI stutter. The output auto-mutes while idle; volume (`0–100%`) and mute state persist in NVS.
+### 6. Pocket Kaiser (`kaiser_app.h/.c`)
+- **Turn-based kingdom strategy**: Year, ruler age, title (*Citizen → Knight → Baron → Count → Duke → King → Emperor*), gold, grain, population, land, mills, markets, and soldiers across 3 tabs (*Trade / Realm / Rank*).
+- **Fine tax & mortality**: Taxes in **`±1%` steps** (`5–30%`), starting age **20**, annual mortality risk starting at **age 21** (fever, hunting accident, poison, plague, or old age/heart failure at 45+, capped at 65), random events, and NVS persistence (`pocket_kaiser`) including a **Top-5 leaderboard with 4-letter name wheel**.
+
+### 7. Tavern Puck / Tavernen-Puck (`shufflepuck_app.h/.c`)
+- **Rune air-hockey**: Dark wooden table with rune markings, 50 Hz physics, fair AI, first to 5 goals wins. Your paddle floats **28 px above your fingertip** so your thumb never obscures it. Wins & streak saved in NVS (`pocket_puck`).
+
+### 8. Sword Quip / Schwert-Spott (`insult_duel_app.h/.c`)
+- **Insult sword duel**: Face 3 tavern rivals (*Rustbeard*, *Captain Bladebane*, *Baron von Quip*). Pick the matching comeback from 3 buttons across 12 original bilingual fantasy/pirate quip pairs (first to 3 hits wins, NVS `pocket_duel`).
+
+### 9. Mini Goblins / Mini-Goblins (`lemmings_app.h/.c`)
+- **Single-screen puzzle**: 3 compact levels (*The Chasm*, *Deep Shaft*, *Catacombs*) on a `14×8` block grid. Guide goblins from the portal to the treasure chest using **Bridge, Dig, Stop & Glider** tools (with generous tap radius & smart bridge/dig placement, NVS `pocket_goblin`).
+
+### 10. Tilt Pong / Neigungs-Pong (`tilt_pong_app.h/.c`)
+- **IMU ping-pong**: RPG pong controlled via the **QMI8658 tilt sensor** (with `Zero` calibration), fair AI opponent, first to 5 goals wins, and NVS win streak (`pocket_tpong`).
+
+### Synthesized Audio & Music System (`app_audio.h/.c`)
+- Uses the built-in **ES8311 DAC** and **NS4150B amplifier** via `bsp_audio_codec_speaker_init()` (I2S1, 22050 Hz, 16-bit mono) in a dedicated FreeRTOS task (`app_sfx`, priority 6) pinned to **Core 1**.
+- **26 sound effects** (with seamless click-overlay mixing while swiping) and **11 original, royalty-free chiptune/synth loops** — heavy-metal/dungeon-synth in the launcher plus a distinct loop per game (toggleable independently via **`Music: ON/OFF`**, ~28% ducking when dimmed, muted during light sleep).
 
 ---
 
@@ -79,8 +99,8 @@ Adapted from **Magic 8 Ball** (original: *Razvan Costache*, reference repo [`Sto
 | MCU | ESP32-S3R8, 240 MHz, 16 MB Flash, 8 MB Octal PSRAM | Firmware, LVGL 9, PSRAM asset unpacking |
 | Display | CO5300 QSPI AMOLED, 466×466 round | Launcher, sprites, procedural arenas, animations |
 | Touch | CST9217 (I2C, `0x5A`) | All touch buttons (`LV_EVENT_PRESSED`) |
-| Motion | QMI8658 6-axis IMU (I2C, `0x6B`) | Magic 8-Ball (shake/flip) & Catacomb Maze (tilt) |
-| Audio | ES8311 Codec (I2S1 + I2C) + NS4150B Amp (`GPIO46`) | 19 synthesized SFX with NVS volume control |
+| Motion | QMI8658 6-axis IMU (I2C, `0x6B`) | Magic 8-Ball, Catacomb Maze & Tilt Pong |
+| Audio | ES8311 Codec (I2S1 + I2C) + NS4150B Amp (`GPIO46`) | 26 SFX + 11 chiptune BGM loops (Core 1) |
 | Buttons | `BOOT` (`GPIO0`), `PWR` (TCA9554 P4) | Quick controls & hold `BOOT` = main menu |
 | Power | AXP2101 PMIC (I2C, `0x34`) | Live battery level, charging state & USB detection |
 | RTC / SD | PCF85063, microSD (1-bit SDMMC) | Present on board |
