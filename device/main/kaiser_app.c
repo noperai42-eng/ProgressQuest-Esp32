@@ -14,9 +14,10 @@ static const char *TAG = "kaiser";
 static const char *NVS_NS = "pocket_kaiser";
 
 #define KAISER_SAVE_MAGIC   0x4B535231u
-#define KAISER_SAVE_VER     1u
+#define KAISER_SAVE_VER     2u
 #define KAISER_RANK_COUNT   7
 #define KAISER_START_YEAR   1700
+#define KAISER_START_AGE    20u
 
 #define GRAIN_STEP          100
 #define LAND_STEP           10
@@ -53,7 +54,7 @@ typedef struct {
     uint16_t soldiers;
     uint16_t grain_price;
     uint16_t land_price;
-    uint16_t pad;
+    uint16_t age;
 } KaiserSave;
 
 typedef struct {
@@ -175,6 +176,7 @@ static void init_new_game(void) {
     s_g.magic = KAISER_SAVE_MAGIC;
     s_g.version = KAISER_SAVE_VER;
     s_g.year = KAISER_START_YEAR;
+    s_g.age = KAISER_START_AGE;
     s_g.rank = 0;
     s_g.tax = 12;
     s_g.won = 0;
@@ -216,10 +218,20 @@ static void nvs_load_all(void) {
         if (nvs_get_blob(h, "save", &tmp, &sz) == ESP_OK &&
             sz == sizeof(tmp) &&
             tmp.magic == KAISER_SAVE_MAGIC &&
-            tmp.version == KAISER_SAVE_VER &&
+            (tmp.version == KAISER_SAVE_VER || tmp.version == 1u) &&
             tmp.rank < KAISER_RANK_COUNT &&
             tmp.pop >= 0) {
             s_g = tmp;
+            if (tmp.version == 1u) {
+                uint16_t yrs = (s_g.year >= KAISER_START_YEAR)
+                                   ? (uint16_t)(s_g.year - KAISER_START_YEAR)
+                                   : 0u;
+                s_g.age = (uint16_t)(KAISER_START_AGE + yrs);
+                s_g.version = KAISER_SAVE_VER;
+            }
+            if (s_g.age < KAISER_START_AGE) {
+                s_g.age = KAISER_START_AGE;
+            }
             loaded = 1;
         }
         nvs_close(h);
@@ -270,8 +282,9 @@ static void render_ui(void) {
     char buf[160];
     const RankDef *rk = &k_ranks[s_g.rank];
 
-    /* Kopfzeile: Jahr & Rang */
-    snprintf(buf, sizeof(buf), "%u - %s", (unsigned)s_g.year, app_tr(rk->de, rk->en));
+    /* Kopfzeile: Jahr, Alter & Rang */
+    snprintf(buf, sizeof(buf), app_tr("%u (%uJ) %s", "%u (%uy) %s"),
+             (unsigned)s_g.year, (unsigned)s_g.age, app_tr(rk->de, rk->en));
     lv_label_set_text(s_hdr_lab, buf);
     if (s_g.rank >= 6) {
         lv_obj_set_style_border_color(s_hdr_chip, lv_color_make(255, 218, 96), 0);
@@ -356,9 +369,9 @@ static void render_ui(void) {
     app_set_hidden(s_sol_btn, !t1);
 
     if (t1) {
-        snprintf(buf, sizeof(buf), app_tr("Steuer -5%%", "Tax -5%%"));
+        snprintf(buf, sizeof(buf), app_tr("Steuer -1%%", "Tax -1%%"));
         app_set_btn_text(s_tax_dn_btn, buf);
-        snprintf(buf, sizeof(buf), app_tr("Steuer +5%%", "Tax +5%%"));
+        snprintf(buf, sizeof(buf), app_tr("Steuer +1%%", "Tax +1%%"));
         app_set_btn_text(s_tax_up_btn, buf);
         app_style_btn(s_tax_dn_btn, s_g.tax > TAX_MIN ? 0 : 3);
         app_style_btn(s_tax_up_btn, s_g.tax < TAX_MAX ? 0 : 3);
@@ -464,6 +477,34 @@ static int check_promotion(void) {
     return 0;
 }
 
+static uint32_t death_chance_permille(uint16_t age) {
+    if (age < 21u) {
+        return 0u;
+    }
+    if (age <= 30u) {
+        return 15u;
+    }
+    if (age <= 40u) {
+        return 25u;
+    }
+    if (age <= 45u) {
+        return 45u;
+    }
+    if (age <= 50u) {
+        return 85u;
+    }
+    if (age <= 55u) {
+        return 150u;
+    }
+    if (age <= 60u) {
+        return 260u;
+    }
+    if (age <= 64u) {
+        return 450u;
+    }
+    return 1000u;
+}
+
 static void advance_year(void) {
     if (s_g.game_over) {
         init_new_game();
@@ -473,6 +514,7 @@ static void advance_year(void) {
     }
 
     s_g.year++;
+    s_g.age++;
 
     /* Ernte */
     int32_t weather = (int32_t)rnd_range(80u, 125u); /* % */
@@ -486,7 +528,7 @@ static void advance_year(void) {
     int famine = 0;
     if (s_g.grain >= need) {
         s_g.grain -= need;
-        int32_t tax_mod = (s_g.tax <= 10) ? 14 : (s_g.tax <= 15 ? 9 : (s_g.tax <= 22 ? 3 : -4));
+        int32_t tax_mod = 24 - (int32_t)s_g.tax;
         pop_delta = (s_g.pop * tax_mod) / 100;
         if (s_g.tax <= 15 && pop_delta < 2) {
             pop_delta = 2;
@@ -585,6 +627,58 @@ static void advance_year(void) {
                         "Year %u: Your people perished.\nBest Rank: %s"),
                  (unsigned)s_g.year, app_tr(k_ranks[s_best_rank].de, k_ranks[s_best_rank].en));
         app_audio_play(APP_SFX_GAME_OVER);
+        nvs_save_game();
+        render_ui();
+        return;
+    }
+
+    uint32_t chance = death_chance_permille(s_g.age);
+    if (famine && chance > 0u && chance < 1000u) {
+        chance += 10u;
+    }
+    if (chance > 0u && rnd_range(0u, 999u) < chance) {
+        const char *cause = "";
+        if (s_g.age < 45u) {
+            switch (esp_random() % 4u) {
+            case 0:
+                cause = app_tr("Fieber rafft dich dahin!", "Struck down by fever!");
+                break;
+            case 1:
+                cause = app_tr("Toedlicher Jagdunfall!", "Fatal hunting accident!");
+                break;
+            case 2:
+                cause = app_tr("Gift im Kelch! Verrat!", "Poison in your goblet!");
+                break;
+            default:
+                cause = app_tr("Die Pest trifft den Hof!", "Plague strikes the court!");
+                break;
+            }
+        } else {
+            switch (esp_random() % 3u) {
+            case 0:
+                cause = app_tr("Altersschwaeche beendet dein Reich.", "Old age ends your reign.");
+                break;
+            case 1:
+                cause = app_tr("Ein schweres Leiden rafft dich hin.", "A grave illness claims you.");
+                break;
+            default:
+                cause = app_tr("Dein Herz versagt auf dem Thron.", "Your heart fails on the throne.");
+                break;
+            }
+        }
+        s_g.game_over = 1;
+        s_modal = MODAL_GAMEOVER;
+        snprintf(s_modal_t, sizeof(s_modal_t), "%s",
+                 s_g.won ? app_tr("KAISER VERSTORBEN", "EMPEROR PASSED")
+                         : app_tr("HERRSCHER TOT", "RULER DIED"));
+        snprintf(s_modal_b, sizeof(s_modal_b),
+                 app_tr("%s\nAlter: %u | Titel: %s\nBest: %s (%lu g)",
+                        "%s\nAge: %u | Rank: %s\nBest: %s (%lu g)"),
+                 cause, (unsigned)s_g.age,
+                 app_tr(k_ranks[s_g.rank].de, k_ranks[s_g.rank].en),
+                 app_tr(k_ranks[s_best_rank].de, k_ranks[s_best_rank].en),
+                 (unsigned long)s_best_gold);
+        app_audio_play(s_g.won ? APP_SFX_KAISER_FANFARE : APP_SFX_GAME_OVER);
         nvs_save_game();
         render_ui();
         return;
@@ -951,8 +1045,8 @@ static void kaiser_app_init(const AppHostCtx *ctx) {
     s_land_sell_btn = make_sm_btn(ctx->scr, "-10 Land", 132, 42, -72, 320, on_land_trade, (void *)(intptr_t)0);
     s_land_buy_btn = make_sm_btn(ctx->scr, "+10 Land", 132, 42, 72, 320, on_land_trade, (void *)(intptr_t)1);
 
-    s_tax_dn_btn = make_sm_btn(ctx->scr, "Steuer -5%", 142, 40, -76, 228, on_tax_step, (void *)(intptr_t)-5);
-    s_tax_up_btn = make_sm_btn(ctx->scr, "Steuer +5%", 142, 40, 76, 228, on_tax_step, (void *)(intptr_t)5);
+    s_tax_dn_btn = make_sm_btn(ctx->scr, "Steuer -1%", 142, 40, -76, 228, on_tax_step, (void *)(intptr_t)-1);
+    s_tax_up_btn = make_sm_btn(ctx->scr, "Steuer +1%", 142, 40, 76, 228, on_tax_step, (void *)(intptr_t)1);
     s_mill_btn = make_sm_btn(ctx->scr, "Muehle", 142, 40, -76, 276, on_build, (void *)(intptr_t)0);
     s_mkt_btn = make_sm_btn(ctx->scr, "Markt", 142, 40, 76, 276, on_build, (void *)(intptr_t)1);
     s_sol_btn = make_sm_btn(ctx->scr, "+5 Soldaten", 218, 40, 0, 324, on_build, (void *)(intptr_t)2);
@@ -975,8 +1069,8 @@ static void kaiser_app_enter(void) {
     s_active = 1;
     app_set_hidden(s_layer, 0);
     render_ui();
-    ESP_LOGI(TAG, "Pocket Kaiser aktiv (Jahr=%u, Rang=%u, Best=%u, BestGold=%lu)",
-             (unsigned)s_g.year, (unsigned)s_g.rank, (unsigned)s_best_rank,
+    ESP_LOGI(TAG, "Pocket Kaiser aktiv (Jahr=%u, Alter=%u, Rang=%u, Best=%u, BestGold=%lu)",
+             (unsigned)s_g.year, (unsigned)s_g.age, (unsigned)s_g.rank, (unsigned)s_best_rank,
              (unsigned long)s_best_gold);
 }
 
