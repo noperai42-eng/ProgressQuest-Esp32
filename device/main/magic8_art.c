@@ -63,12 +63,20 @@ static const ImgzBlob k_die_blobs[M8_DIE_FRAMES] = {
 };
 
 /* Exakte Rohgroessen (passend zu scripts/pack-magic8-art.py) */
-#define SZ_SPHERE  (440u * 440u * 2u)
-#define SZ_WINDOW  (440u * 440u * 2u)
-#define SZ_SPEC    (156u * 150u * 3u)
-#define SZ_DISC    (160u * 160u * 3u)
-#define SZ_TRI     (384u * 340u * 3u)
-#define SZ_DIE     (168u * 168u * 3u)
+#define SZ_SPHERE     (440u * 440u * 2u)
+#define SZ_WINDOW     (440u * 440u * 2u)
+#define SZ_SPEC       (156u * 150u * 3u)
+#define SZ_DISC       (160u * 160u * 3u)
+#define SZ_TRI        (384u * 340u * 3u)
+#define SZ_DIE        (168u * 168u * 3u)
+
+#define SPHERE_DST_W  466u
+#define SPHERE_DST_H  466u
+#define SZ_SPHERE_DST (SPHERE_DST_W * SPHERE_DST_H * 2u)
+#define SZ_WINDOW_DST (SPHERE_DST_W * SPHERE_DST_H * 2u)
+#define DISC_DST_W    200u
+#define DISC_DST_H    200u
+#define SZ_DISC_DST   (DISC_DST_W * DISC_DST_H * 3u)
 
 static uint8_t *s_sphere_buf;
 static uint8_t *s_window_buf;
@@ -123,15 +131,135 @@ static int unpack_into(const ImgzBlob *blob, uint8_t *dst, size_t expected_sz) {
     return 0;
 }
 
+static uint16_t pack565(float r, float g, float b) {
+    int ri = (int)(r + 0.5f);
+    int gi = (int)(g + 0.5f);
+    int bi = (int)(b + 0.5f);
+    if (ri < 0) ri = 0; else if (ri > 31) ri = 31;
+    if (gi < 0) gi = 0; else if (gi > 63) gi = 63;
+    if (bi < 0) bi = 0; else if (bi > 31) bi = 31;
+    return (uint16_t)((ri << 11) | (gi << 5) | bi);
+}
+
+static void scale_rgb565_centered(const uint16_t *src, int sw, int sh,
+                                  uint16_t *dst, int dw, int dh, float zoom) {
+    float cx_s = (float)(sw - 1) * 0.5f;
+    float cy_s = (float)(sh - 1) * 0.5f;
+    float cx_d = (float)(dw - 1) * 0.5f;
+    float cy_d = (float)(dh - 1) * 0.5f;
+    float inv_z = 1.0f / zoom;
+
+    for (int y = 0; y < dh; y++) {
+        float sy = cy_s + ((float)y - cy_d) * inv_z;
+        int y0 = (int)sy;
+        float fy = sy - (float)y0;
+        uint16_t *row = dst + y * dw;
+        if (sy < 0.0f || sy >= (float)(sh - 1)) {
+            memset(row, 0, (size_t)dw * sizeof(uint16_t));
+            continue;
+        }
+        const uint16_t *srow0 = src + y0 * sw;
+        const uint16_t *srow1 = srow0 + sw;
+        for (int x = 0; x < dw; x++) {
+            float sx = cx_s + ((float)x - cx_d) * inv_z;
+            if (sx < 0.0f || sx >= (float)(sw - 1)) {
+                row[x] = 0;
+                continue;
+            }
+            int x0 = (int)sx;
+            float fx = sx - (float)x0;
+            uint16_t p00 = srow0[x0];
+            uint16_t p10 = srow0[x0 + 1];
+            uint16_t p01 = srow1[x0];
+            uint16_t p11 = srow1[x0 + 1];
+
+            float w00 = (1.0f - fx) * (1.0f - fy);
+            float w10 = fx * (1.0f - fy);
+            float w01 = (1.0f - fx) * fy;
+            float w11 = fx * fy;
+
+            float r = (float)((p00 >> 11) & 0x1F) * w00 +
+                      (float)((p10 >> 11) & 0x1F) * w10 +
+                      (float)((p01 >> 11) & 0x1F) * w01 +
+                      (float)((p11 >> 11) & 0x1F) * w11;
+            float g = (float)((p00 >> 5) & 0x3F) * w00 +
+                      (float)((p10 >> 5) & 0x3F) * w10 +
+                      (float)((p01 >> 5) & 0x3F) * w01 +
+                      (float)((p11 >> 5) & 0x3F) * w11;
+            float b = (float)(p00 & 0x1F) * w00 +
+                      (float)(p10 & 0x1F) * w10 +
+                      (float)(p01 & 0x1F) * w01 +
+                      (float)(p11 & 0x1F) * w11;
+            row[x] = pack565(r, g, b);
+        }
+    }
+}
+
+static void scale_rgb565a8(const uint8_t *src, int sw, int sh,
+                           uint8_t *dst, int dw, int dh) {
+    const uint16_t *sc = (const uint16_t *)src;
+    const uint8_t *sa = src + (size_t)sw * (size_t)sh * 2u;
+    uint16_t *dc = (uint16_t *)dst;
+    uint8_t *da = dst + (size_t)dw * (size_t)dh * 2u;
+
+    float sx_step = (float)(sw - 1) / (float)(dw - 1);
+    float sy_step = (float)(sh - 1) / (float)(dh - 1);
+
+    for (int y = 0; y < dh; y++) {
+        float sy = (float)y * sy_step;
+        int y0 = (int)sy;
+        int y1 = (y0 + 1 < sh) ? (y0 + 1) : y0;
+        float fy = sy - (float)y0;
+        for (int x = 0; x < dw; x++) {
+            float sx = (float)x * sx_step;
+            int x0 = (int)sx;
+            int x1 = (x0 + 1 < sw) ? (x0 + 1) : x0;
+            float fx = sx - (float)x0;
+
+            float w00 = (1.0f - fx) * (1.0f - fy);
+            float w10 = fx * (1.0f - fy);
+            float w01 = (1.0f - fx) * fy;
+            float w11 = fx * fy;
+
+            uint16_t p00 = sc[y0 * sw + x0];
+            uint16_t p10 = sc[y0 * sw + x1];
+            uint16_t p01 = sc[y1 * sw + x0];
+            uint16_t p11 = sc[y1 * sw + x1];
+
+            float r = (float)((p00 >> 11) & 0x1F) * w00 +
+                      (float)((p10 >> 11) & 0x1F) * w10 +
+                      (float)((p01 >> 11) & 0x1F) * w01 +
+                      (float)((p11 >> 11) & 0x1F) * w11;
+            float g = (float)((p00 >> 5) & 0x3F) * w00 +
+                      (float)((p10 >> 5) & 0x3F) * w10 +
+                      (float)((p01 >> 5) & 0x3F) * w01 +
+                      (float)((p11 >> 5) & 0x3F) * w11;
+            float b = (float)(p00 & 0x1F) * w00 +
+                      (float)(p10 & 0x1F) * w10 +
+                      (float)(p01 & 0x1F) * w01 +
+                      (float)(p11 & 0x1F) * w11;
+            dc[y * dw + x] = pack565(r, g, b);
+
+            float a = (float)sa[y0 * sw + x0] * w00 +
+                      (float)sa[y0 * sw + x1] * w10 +
+                      (float)sa[y1 * sw + x0] * w01 +
+                      (float)sa[y1 * sw + x1] * w11;
+            int ai = (int)(a + 0.5f);
+            if (ai < 0) ai = 0; else if (ai > 255) ai = 255;
+            da[y * dw + x] = (uint8_t)ai;
+        }
+    }
+}
+
 int magic8_art_load(void) {
     if (s_loaded) {
         return 0;
     }
 
-    s_sphere_buf = alloc_psram(SZ_SPHERE);
-    s_window_buf = alloc_psram(SZ_WINDOW);
+    s_sphere_buf = alloc_psram(SZ_SPHERE_DST);
+    s_window_buf = alloc_psram(SZ_WINDOW_DST);
     s_spec_buf = alloc_psram(SZ_SPEC);
-    s_disc_buf = alloc_psram(SZ_DISC);
+    s_disc_buf = alloc_psram(SZ_DISC_DST);
     s_tri_buf = alloc_psram(SZ_TRI);
     if (!s_sphere_buf || !s_window_buf || !s_spec_buf || !s_disc_buf || !s_tri_buf) {
         ESP_LOGE(TAG, "PSRAM-Allokation fuer Basis-Assets fehlgeschlagen");
@@ -148,13 +276,33 @@ int magic8_art_load(void) {
         }
     }
 
+    uint8_t *tmp = alloc_psram(SZ_SPHERE);
+    if (!tmp) {
+        ESP_LOGE(TAG, "PSRAM-Scratch-Puffer fehlgeschlagen");
+        magic8_art_unload();
+        return -1;
+    }
+
     const ImgzBlob b_sphere = BLOB(m8_sphere);
     const ImgzBlob b_window = BLOB(m8_window);
     const ImgzBlob b_spec = BLOB(m8_spec);
 
-    if (unpack_into(&b_sphere, s_sphere_buf, SZ_SPHERE) != 0 ||
-        unpack_into(&b_window, s_window_buf, SZ_WINDOW) != 0 ||
-        unpack_into(&b_spec, s_spec_buf, SZ_SPEC) != 0) {
+    int ok = 1;
+    if (unpack_into(&b_sphere, tmp, SZ_SPHERE) != 0) {
+        ok = 0;
+    } else {
+        scale_rgb565_centered((const uint16_t *)tmp, 440, 440,
+                              (uint16_t *)s_sphere_buf, (int)SPHERE_DST_W, (int)SPHERE_DST_H, 1.18f);
+    }
+    if (ok && unpack_into(&b_window, tmp, SZ_WINDOW) != 0) {
+        ok = 0;
+    } else if (ok) {
+        scale_rgb565_centered((const uint16_t *)tmp, 440, 440,
+                              (uint16_t *)s_window_buf, (int)SPHERE_DST_W, (int)SPHERE_DST_H, 1.06f);
+    }
+    heap_caps_free(tmp);
+
+    if (!ok || unpack_into(&b_spec, s_spec_buf, SZ_SPEC) != 0) {
         magic8_art_unload();
         return -1;
     }
@@ -167,10 +315,10 @@ int magic8_art_load(void) {
         init_dsc(&s_dsc_die[i], LV_COLOR_FORMAT_RGB565A8, 168, 168, SZ_DIE, s_die_buf[i]);
     }
 
-    init_dsc(&s_dsc_sphere, LV_COLOR_FORMAT_RGB565, 440, 440, SZ_SPHERE, s_sphere_buf);
-    init_dsc(&s_dsc_window, LV_COLOR_FORMAT_RGB565, 440, 440, SZ_WINDOW, s_window_buf);
+    init_dsc(&s_dsc_sphere, LV_COLOR_FORMAT_RGB565, SPHERE_DST_W, SPHERE_DST_H, SZ_SPHERE_DST, s_sphere_buf);
+    init_dsc(&s_dsc_window, LV_COLOR_FORMAT_RGB565, SPHERE_DST_W, SPHERE_DST_H, SZ_WINDOW_DST, s_window_buf);
     init_dsc(&s_dsc_spec, LV_COLOR_FORMAT_RGB565A8, 156, 150, SZ_SPEC, s_spec_buf);
-    init_dsc(&s_dsc_disc, LV_COLOR_FORMAT_RGB565A8, 160, 160, SZ_DISC, s_disc_buf);
+    init_dsc(&s_dsc_disc, LV_COLOR_FORMAT_RGB565A8, DISC_DST_W, DISC_DST_H, SZ_DISC_DST, s_disc_buf);
     init_dsc(&s_dsc_tri, LV_COLOR_FORMAT_RGB565A8, 384, 340, SZ_TRI, s_tri_buf);
 
     s_disc_cur = -1;
@@ -180,7 +328,7 @@ int magic8_art_load(void) {
     (void)magic8_art_disc(0);
     (void)magic8_art_tri(M8_TRI_BLUE);
 
-    ESP_LOGI(TAG, "Magic-8-Ball-Assets in PSRAM geladen (~2.6 MB)");
+    ESP_LOGI(TAG, "Magic-8-Ball-Assets in PSRAM geladen (466px Kugel / 200px 8-Scheibe)");
     return 0;
 }
 
@@ -235,8 +383,13 @@ const lv_image_dsc_t *magic8_art_disc(int roast) {
     int want = roast ? 1 : 0;
     if (s_disc_cur != want) {
         const ImgzBlob b = want ? (ImgzBlob)BLOB(m8_disc8_roast) : (ImgzBlob)BLOB(m8_disc8);
-        if (unpack_into(&b, s_disc_buf, SZ_DISC) == 0) {
-            s_disc_cur = want;
+        uint8_t *tmp = alloc_psram(SZ_DISC);
+        if (tmp) {
+            if (unpack_into(&b, tmp, SZ_DISC) == 0) {
+                scale_rgb565a8(tmp, 160, 160, s_disc_buf, (int)DISC_DST_W, (int)DISC_DST_H);
+                s_disc_cur = want;
+            }
+            heap_caps_free(tmp);
         }
     }
     return &s_dsc_disc;

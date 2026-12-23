@@ -55,6 +55,32 @@ static const AppBgmTrack k_app_bgm[APP_COUNT] = {
     APP_BGM_GOBLINS,
     APP_BGM_TILTPONG,
 };
+
+static const char *const k_app_nvs[APP_COUNT] = {
+    NULL,            /* dungeon */
+    NULL,            /* dice */
+    NULL,            /* magic8 */
+    "pocket_maze",   /* maze */
+    "pocket_lock",   /* lockpick */
+    "pocket_kaiser", /* kaiser */
+    "pocket_puck",   /* shufflepuck */
+    "pocket_duel",   /* insult_duel */
+    "pocket_goblin", /* lemmings */
+    "pocket_tpong",  /* tilt_pong (Schild-Duell) */
+};
+
+static int app_has_nvs_data(int idx) {
+    if (idx < 0 || idx >= APP_COUNT || !k_app_nvs[idx]) {
+        return 0;
+    }
+    nvs_iterator_t it = NULL;
+    esp_err_t err = nvs_entry_find("nvs", k_app_nvs[idx], NVS_TYPE_ANY, &it);
+    if (err == ESP_OK && it != NULL) {
+        nvs_release_iterator(it);
+        return 1;
+    }
+    return 0;
+}
 #define CAROUSEL_SLOTS       3   /* 0=links, 1=mitte, 2=rechts */
 #define CAROUSEL_CARD_W      248
 #define CAROUSEL_CARD_H      136
@@ -336,9 +362,7 @@ static void screen_set_state(ScreenPwrState next) {
         if (prev == PWR_OFF) {
             update_battery_ui();
             s_bat_poll_ticks = 0;
-            if (s_active_app < 0) {
-                app_audio_set_music(1);
-            }
+            app_audio_set_music(1);
         }
         app_audio_set_music_duck(100);
         ESP_LOGI(TAG, "Display: ON (%d%%)", BRIGHTNESS_ACTIVE);
@@ -438,7 +462,9 @@ static void animate_carousel_from(int32_t from_x, uint32_t dur_ms) {
 
 static void render_launcher(void) {
     int in_home = (s_active_app < 0);
+    s_cur_app = wrap_app_idx(s_cur_app);
     int show_home_ctrl = in_home && !s_reset_modal_open;
+    int has_save = app_has_nvs_data(s_cur_app);
     app_set_hidden(s_home_layer, !in_home);
     app_set_hidden(s_carousel_hit, !show_home_ctrl);
     app_set_hidden(s_lang_btn, !show_home_ctrl);
@@ -446,7 +472,7 @@ static void render_launcher(void) {
     app_set_hidden(s_snd_btn, !show_home_ctrl);
     app_set_hidden(s_vol_down_btn, !show_home_ctrl);
     app_set_hidden(s_vol_up_btn, !show_home_ctrl);
-    app_set_hidden(s_reset_saves_btn, !show_home_ctrl);
+    app_set_hidden(s_reset_saves_btn, !(show_home_ctrl && has_save));
     app_set_hidden(s_reset_box, !(in_home && s_reset_modal_open));
     app_set_hidden(s_reset_yes_btn, !(in_home && s_reset_modal_open));
     app_set_hidden(s_reset_no_btn, !(in_home && s_reset_modal_open));
@@ -487,10 +513,14 @@ static void render_launcher(void) {
     app_style_btn(s_reset_saves_btn, 0);
 
     if (in_home && s_reset_modal_open) {
-        lv_label_set_text(s_reset_title_lab, app_tr("Spielstaende loeschen?", "Reset all saves?"));
-        lv_label_set_text(s_reset_body_lab,
-                          app_tr("Alle Highscores & Spielstaende\nwirklich loeschen?",
-                                 "Erase all high scores\nand game saves?"));
+        const AppDesc *cur_app = k_apps[s_cur_app];
+        char rbuf[128];
+        lv_label_set_text(s_reset_title_lab, app_tr("Spielstand loeschen?", "Reset game data?"));
+        snprintf(rbuf, sizeof(rbuf),
+                 app_tr("Highscore & Spielstand von\n%s loeschen?",
+                        "Erase high score & save for\n%s?"),
+                 app_tr(cur_app->title_de, cur_app->title_en));
+        lv_label_set_text(s_reset_body_lab, rbuf);
         app_set_btn_text(s_reset_yes_btn, app_tr("Ja", "Yes"));
         app_set_btn_text(s_reset_no_btn, app_tr("Nein", "No"));
         lv_obj_move_foreground(s_reset_box);
@@ -775,25 +805,23 @@ static void on_music_btn(lv_event_t *e) {
     render_launcher();
 }
 
-static void erase_game_saves(void) {
-    static const char *const k_game_ns[] = {
-        "pocket_maze", "pocket_lock", "pocket_kaiser", "pocket_puck",
-        "pocket_duel", "pocket_goblin", "pocket_tpong", "tami",
-    };
-    for (size_t i = 0; i < sizeof(k_game_ns) / sizeof(k_game_ns[0]); i++) {
-        nvs_handle_t h = 0;
-        if (nvs_open(k_game_ns[i], NVS_READWRITE, &h) == ESP_OK) {
-            (void)nvs_erase_all(h);
-            (void)nvs_commit(h);
-            nvs_close(h);
-        }
+static void erase_app_save(int idx) {
+    if (idx < 0 || idx >= APP_COUNT || !k_app_nvs[idx]) {
+        return;
     }
-    ESP_LOGI(TAG, "Alle Spielstaende & Highscores geloescht (Einstellungen behalten)");
+    const char *ns = k_app_nvs[idx];
+    nvs_handle_t h = 0;
+    if (nvs_open(ns, NVS_READWRITE, &h) == ESP_OK) {
+        (void)nvs_erase_all(h);
+        (void)nvs_commit(h);
+        nvs_close(h);
+    }
+    ESP_LOGI(TAG, "Spielstand geloescht: %s (%s)", k_apps[idx]->id, ns);
 }
 
 static void on_reset_saves_btn(lv_event_t *e) {
     (void)e;
-    if (s_active_app >= 0 || s_reset_modal_open) {
+    if (s_active_app >= 0 || s_reset_modal_open || !app_has_nvs_data(s_cur_app)) {
         return;
     }
     app_audio_play(APP_SFX_CLICK);
@@ -806,7 +834,7 @@ static void on_reset_yes_btn(lv_event_t *e) {
     if (s_active_app >= 0 || !s_reset_modal_open) {
         return;
     }
-    erase_game_saves();
+    erase_app_save(s_cur_app);
     s_reset_modal_open = 0;
     app_audio_play(APP_SFX_CLICK);
     render_launcher();

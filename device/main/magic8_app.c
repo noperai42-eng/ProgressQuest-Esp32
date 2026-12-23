@@ -17,10 +17,10 @@
 static const char *TAG = "magic8";
 
 /* Geometrie & Tuning (aus Stonerrock/magic-8-ball magic8.h & assets_gen.h) */
-#define M8_BALL_R           180.0f
-#define M8_WINDOW_R         208.0f
-#define M8_SPEC_X           (-58)
-#define M8_SPEC_Y           (-69)
+#define M8_BALL_R           210.0f
+#define M8_WINDOW_R         220.0f
+#define M8_SPEC_X           (-68)
+#define M8_SPEC_Y           (-80)
 #define M8_TRI_IMG_DY       44
 #define M8_LIGHT_X          (-0.5513f)
 #define M8_LIGHT_Y          (-0.6515f)
@@ -1060,7 +1060,7 @@ static void magic8_app_init(const AppHostCtx *ctx) {
     lv_obj_set_hidden(s_pill_lab, true);
 
     s_hint_lab = lv_label_create(s_layer);
-    lv_obj_align(s_hint_lab, LV_ALIGN_TOP_MID, 0, 366);
+    lv_obj_align(s_hint_lab, LV_ALIGN_TOP_MID, 0, 374);
     lv_obj_set_style_text_font(s_hint_lab, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(s_hint_lab, lv_color_make(185, 196, 224), 0);
     lv_obj_set_clickable(s_hint_lab, false);
@@ -1082,7 +1082,7 @@ static void magic8_app_init(const AppHostCtx *ctx) {
     /* Unsichtbare zentrale Touch-Flaeche zum Fragen (LV_EVENT_PRESSED) */
     s_tap_btn = lv_button_create(ctx->scr);
     lv_obj_remove_style_all(s_tap_btn);
-    lv_obj_set_size(s_tap_btn, 330, 310);
+    lv_obj_set_size(s_tap_btn, 356, 332);
     lv_obj_align(s_tap_btn, LV_ALIGN_TOP_MID, 0, 52);
     lv_obj_set_clickable(s_tap_btn, true);
     lv_obj_set_scrollable(s_tap_btn, false);
@@ -1092,7 +1092,7 @@ static void magic8_app_init(const AppHostCtx *ctx) {
     /* Untere Pill-Buttons: Modus (Orakel/Klassik/Roast) & Sprache (DE/EN) */
     s_mode_btn = app_make_btn(ctx->scr, "ORAKEL", on_mode_btn, NULL);
     lv_obj_set_size(s_mode_btn, 108, 32);
-    lv_obj_align(s_mode_btn, LV_ALIGN_TOP_MID, -58, 396);
+    lv_obj_align(s_mode_btn, LV_ALIGN_TOP_MID, -58, 402);
     lv_obj_set_ext_click_area(s_mode_btn, 8);
     lv_obj_t *mlab = lv_obj_get_child(s_mode_btn, 0);
     if (mlab) {
@@ -1102,7 +1102,7 @@ static void magic8_app_init(const AppHostCtx *ctx) {
 
     s_lang_btn = app_make_btn(ctx->scr, "DE", on_lang_btn, NULL);
     lv_obj_set_size(s_lang_btn, 82, 32);
-    lv_obj_align(s_lang_btn, LV_ALIGN_TOP_MID, 54, 396);
+    lv_obj_align(s_lang_btn, LV_ALIGN_TOP_MID, 54, 402);
     lv_obj_set_ext_click_area(s_lang_btn, 8);
     lv_obj_t *llab = lv_obj_get_child(s_lang_btn, 0);
     if (llab) {

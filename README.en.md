@@ -23,7 +23,7 @@ The firmware boots into an extensible **swipe carousel (`POCKET D20`)** with glo
 7. **Tavern Puck / Tavernen-Puck** – Rune air-hockey on a tavern table with thumb-offset paddle and fair AI
 8. **Sword Quip / Schwert-Spott** – Insult sword duel against 3 tavern rivals with 12 original DE/EN comeback pairs
 9. **Mini Goblins / Mini-Goblins** – Single-screen puzzle with 3 levels (*Bridge, Dig, Stop, Glider*)
-10. **Tilt Pong / Neigungs-Pong** – RPG ping-pong powered by the QMI8658 tilt sensor with zero calibration
+10. **Shield Duel / Schild-Duell** – RPG ping-pong powered by the QMI8658 tilt sensor with zero calibration
 
 ---
 
@@ -83,7 +83,7 @@ Adapted from **Magic 8 Ball** (original: *Razvan Costache*, reference repo [`Sto
 ### 9. Mini Goblins / Mini-Goblins (`lemmings_app.h/.c`)
 - **Single-screen puzzle**: 3 compact levels (*The Chasm*, *Deep Shaft*, *Catacombs*) on a `14×8` block grid. Guide goblins from the portal to the treasure chest using **Bridge, Dig, Stop & Glider** tools (with generous tap radius & smart bridge/dig placement, NVS `pocket_goblin`).
 
-### 10. Tilt Pong / Neigungs-Pong (`tilt_pong_app.h/.c`)
+### 10. Shield Duel / Schild-Duell (`tilt_pong_app.h/.c`)
 - **IMU ping-pong**: RPG pong controlled via the **QMI8658 tilt sensor** (with `Zero` calibration), fair AI opponent, first to 5 goals wins, and NVS win streak (`pocket_tpong`).
 
 ### Synthesized Audio & Music System (`app_audio.h/.c`)
@@ -99,7 +99,7 @@ Adapted from **Magic 8 Ball** (original: *Razvan Costache*, reference repo [`Sto
 | MCU | ESP32-S3R8, 240 MHz, 16 MB Flash, 8 MB Octal PSRAM | Firmware, LVGL 9, PSRAM asset unpacking |
 | Display | CO5300 QSPI AMOLED, 466×466 round | Launcher, sprites, procedural arenas, animations |
 | Touch | CST9217 (I2C, `0x5A`) | All touch buttons (`LV_EVENT_PRESSED`) |
-| Motion | QMI8658 6-axis IMU (I2C, `0x6B`) | Magic 8-Ball, Catacomb Maze & Tilt Pong |
+| Motion | QMI8658 6-axis IMU (I2C, `0x6B`) | Magic 8-Ball, Catacomb Maze & Shield Duel |
 | Audio | ES8311 Codec (I2S1 + I2C) + NS4150B Amp (`GPIO46`) | 26 SFX + 11 chiptune BGM loops (Core 1) |
 | Buttons | `BOOT` (`GPIO0`), `PWR` (TCA9554 P4) | Quick controls & hold `BOOT` = main menu |
 | Power | AXP2101 PMIC (I2C, `0x34`) | Live battery level, charging state & USB detection |

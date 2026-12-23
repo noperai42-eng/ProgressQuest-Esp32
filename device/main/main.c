@@ -453,11 +453,23 @@ void app_main(void) {
         }
     }
 
-    lv_display_t *disp = bsp_display_start();
+    bsp_display_cfg_t disp_cfg = {
+        .lv_adapter_cfg = ESP_LV_ADAPTER_DEFAULT_CONFIG(),
+        .rotation = ESP_LV_ADAPTER_ROTATE_0,
+        .tear_avoid_mode = ESP_LV_ADAPTER_TEAR_AVOID_MODE_NONE,
+        .touch_flags = {
+            .swap_xy = 0,
+            .mirror_x = 0,
+            .mirror_y = 0,
+        },
+    };
+    lv_display_t *disp = bsp_display_start_with_config(&disp_cfg);
     if (!disp) {
         ESP_LOGE(TAG, "display start failed");
         return;
     }
+    /* Hardware 180-Grad-Drehung (MADCTL=0xC0), passend zu mirror_x=0, mirror_y=0 */
+    (void)bsp_display_rotation_set(BSP_DISPLAY_ROTATE_180);
     bsp_display_lock(-1);
     tami_ui_init(&s_adv, &s_rng, &s_sim_now);
     if (loaded) {

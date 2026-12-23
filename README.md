@@ -23,7 +23,7 @@ Die Firmware startet in ein erweiterbares **Swipe-Karussell (`POCKET D20`)** mit
 7. **Tavernen-Puck / Tavern Puck** – Runen-Airhockey auf dem Holztisch mit Finger-Offset & fairer KI
 8. **Schwert-Spott / Sword Quip** – Beleidigungs-Schwertduell gegen 3 Tavernen-Gegner mit 12 DE/EN-Spruchpaaren
 9. **Mini-Goblins / Mini Goblins** – 1-Bildschirm-Puzzle mit 3 Leveln (*Brücke, Graben, Stopper, Schirm*)
-10. **Neigungs-Pong / Tilt Pong** – RPG-Ping-Pong über den QMI8658-Neigungssensor inkl. Zero-Kalibrierung
+10. **Schild-Duell / Shield Duel** – RPG-Ping-Pong über den QMI8658-Neigungssensor inkl. Zero-Kalibrierung
 
 ---
 
@@ -83,7 +83,7 @@ Adaptiert vom Projekt **Magic 8 Ball** (Original: *Razvan Costache*, Referenz-Re
 ### 9. Mini-Goblins / Mini Goblins (`lemmings_app.h/.c`)
 - **1-Bildschirm-Puzzle**: 3 kompakte Level (*Die Schlucht*, *Tiefer Schacht*, *Katakomben*) auf einem `14×8`-Blockraster. Rette die Goblins vom Portal zur Schatztruhe mithilfe der Werkzeuge **Brücke, Graben, Stopper & Schirm** (inkl. großzügigem Tipp-Radius & Smart-Brücke/-Graben, NVS `pocket_goblin`).
 
-### 10. Neigungs-Pong / Tilt Pong (`tilt_pong_app.h/.c`)
+### 10. Schild-Duell / Shield Duel (`tilt_pong_app.h/.c`)
 - **IMU-Ping-Pong**: RPG-Pong mit Steuerung über den **QMI8658-Neigungssensor** (inkl. `Null`/`Zero`-Kalibrierung), fairer KI, erstem Team auf 5 Tore und NVS-Siegesserie (`pocket_tpong`).
 
 ### Synthetisches Audio- & Musik-System (`app_audio.h/.c`)
@@ -99,7 +99,7 @@ Adaptiert vom Projekt **Magic 8 Ball** (Original: *Razvan Costache*, Referenz-Re
 | MCU | ESP32-S3R8, 240 MHz, 16 MB Flash, 8 MB Octal PSRAM | Firmware, LVGL 9, PSRAM-Asset-Entpacken |
 | Display | CO5300 QSPI AMOLED, 466×466 rund | Launcher, Sprites, Animationen |
 | Touch | CST9217 (I2C, `0x5A`) | Alle Touch-Buttons (`LV_EVENT_PRESSED`) |
-| Motion | QMI8658 6-Achsen-IMU (I2C, `0x6B`) | Magic 8-Ball, Catacomb Maze & Neigungs-Pong |
+| Motion | QMI8658 6-Achsen-IMU (I2C, `0x6B`) | Magic 8-Ball, Catacomb Maze & Schild-Duell |
 | Audio | ES8311 Codec (I2S1 + I2C) + NS4150B Amp (`GPIO46`) | 26 SFX + 11 Chiptune-BGM-Loops (Core 1) |
 | Tasten | `BOOT` (`GPIO0`), `PWR` (TCA9554 P4) | Schnellsteuerung & langes `BOOT` = Hauptmenü |
 | Power | AXP2101 PMIC (I2C, `0x34`) | Live-Akkustand, Ladeerkennung & USB-Status |

@@ -437,7 +437,6 @@ static void render_ui(void) {
 
     app_set_hidden(s_rank_card, !t2);
     app_set_hidden(s_top5_btn, !t2);
-    app_set_hidden(s_new_btn, !t2);
     if (t2) {
         const RankDef *best_rk = &k_ranks[s_best_rank];
         if (s_g.rank + 1 < KAISER_RANK_COUNT) {
@@ -459,13 +458,14 @@ static void render_ui(void) {
         lv_label_set_text(s_rank_card_lab, buf);
         app_set_btn_text(s_top5_btn, "Top 5");
         app_style_btn(s_top5_btn, 0);
-        app_set_btn_text(s_new_btn, app_tr("Neues Spiel", "New Game"));
-        app_style_btn(s_new_btn, 2);
     }
 
-    /* Naechstes-Jahr-Hauptbutton */
+    /* Untere Leiste: Reset + Naechstes-Jahr auf allen Tabs sichtbar */
+    app_set_hidden(s_new_btn, in_modal);
     app_set_hidden(s_next_btn, in_modal);
     if (!in_modal) {
+        app_set_btn_text(s_new_btn, app_tr("Neu", "Reset"));
+        app_style_btn(s_new_btn, 2);
         if (s_g.game_over) {
             app_set_btn_text(s_next_btn, app_tr("Neues Spiel", "New Game"));
             app_style_btn(s_next_btn, 2);
@@ -915,10 +915,10 @@ static void on_new_btn(lv_event_t *e) {
     }
     app_audio_play(APP_SFX_CLICK);
     s_modal = MODAL_RESET;
-    snprintf(s_modal_t, sizeof(s_modal_t), "%s", app_tr("Neues Spiel?", "New Game?"));
+    snprintf(s_modal_t, sizeof(s_modal_t), "%s", app_tr("Neu starten?", "Restart game?"));
     snprintf(s_modal_b, sizeof(s_modal_b), "%s",
-             app_tr("Aktuellen Spielstand loeschen?\nBestwerte bleiben erhalten.",
-                    "Reset current realm?\nHigh scores stay saved."));
+             app_tr("Laufende Partie wirklich neu starten?\nBestwerte bleiben erhalten.",
+                    "Really restart current game?\nHigh scores stay saved."));
     render_ui();
 }
 
@@ -1131,13 +1131,19 @@ static void kaiser_app_init(const AppHostCtx *ctx) {
     s_mkt_btn = make_sm_btn(ctx->scr, "Markt", 142, 40, 76, 276, on_build, (void *)(intptr_t)1);
     s_sol_btn = make_sm_btn(ctx->scr, "+5 Soldaten", 218, 40, 0, 324, on_build, (void *)(intptr_t)2);
 
-    s_top5_btn = make_sm_btn(ctx->scr, "Top 5", 106, 36, -62, 324, on_top5_btn, NULL);
-    s_new_btn = make_sm_btn(ctx->scr, "Neues Spiel", 116, 36, 62, 324, on_new_btn, NULL);
+    s_top5_btn = make_sm_btn(ctx->scr, "Top 5", 132, 36, 0, 324, on_top5_btn, NULL);
+
+    s_new_btn = make_sm_btn(ctx->scr, "Neu", 76, 40, -96, 380, on_new_btn, NULL);
+    lv_obj_set_ext_click_area(s_new_btn, 10);
 
     s_next_btn = app_make_btn(ctx->scr, "Naechstes Jahr >", on_next_btn, NULL);
-    lv_obj_set_size(s_next_btn, 188, 42);
-    lv_obj_align(s_next_btn, LV_ALIGN_TOP_MID, 0, 380);
+    lv_obj_set_size(s_next_btn, 164, 40);
+    lv_obj_align(s_next_btn, LV_ALIGN_TOP_MID, 30, 380);
     lv_obj_set_ext_click_area(s_next_btn, 10);
+    lv_obj_t *nxlab = lv_obj_get_child(s_next_btn, 0);
+    if (nxlab) {
+        lv_obj_set_style_text_font(nxlab, &lv_font_montserrat_14, 0);
+    }
 
     s_modal_ok_btn = make_sm_btn(ctx->scr, "WEITER", 168, 40, 0, 276, on_modal_ok, NULL);
     s_modal_yes_btn = make_sm_btn(ctx->scr, "Ja", 112, 40, -64, 276, on_modal_yes, NULL);

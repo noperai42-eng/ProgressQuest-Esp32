@@ -109,12 +109,12 @@ bool imu_qmi8658_read_accel(float *x, float *y, float *z) {
     int16_t ry = (int16_t)((uint16_t)raw[2] | ((uint16_t)raw[3] << 8));
     int16_t rz = (int16_t)((uint16_t)raw[4] | ((uint16_t)raw[5] << 8));
 
-    /* Board-Achs-Mapping Waveshare 1.75" AMOLED: x=-raw_x, y=+raw_y, z=-raw_z */
+    /* Board-Achs-Mapping Waveshare 1.75" AMOLED (180 Grad gedreht): x=+raw_x, y=-raw_y, z=-raw_z */
     if (x) {
-        *x = -(float)rx / QMI_LSB_PER_G;
+        *x = (float)rx / QMI_LSB_PER_G;
     }
     if (y) {
-        *y = (float)ry / QMI_LSB_PER_G;
+        *y = -(float)ry / QMI_LSB_PER_G;
     }
     if (z) {
         *z = -(float)rz / QMI_LSB_PER_G;

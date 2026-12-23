@@ -348,6 +348,8 @@ static uint32_t s_lvl_start_gold = 0;
 static uint32_t s_best_ms = 0;
 static uint32_t s_best_gold = 0;
 static uint32_t s_total_gold = 0;
+static uint32_t s_best_lvl = 0;
+static uint32_t s_clears = 0;
 static int s_new_record = 0;
 
 static uint8_t s_item_taken[MAZE_MAX_ITEMS];
@@ -455,6 +457,8 @@ static void nvs_load_stats(void) {
     s_best_ms = 0;
     s_best_gold = 0;
     s_total_gold = 0;
+    s_best_lvl = 0;
+    s_clears = 0;
     nvs_handle_t h = 0;
     if (nvs_open(NVS_NS, NVS_READONLY, &h) != ESP_OK) {
         return;
@@ -469,6 +473,12 @@ static void nvs_load_stats(void) {
     if (nvs_get_u32(h, "tot_gold", &v) == ESP_OK) {
         s_total_gold = v;
     }
+    if (nvs_get_u32(h, "best_lvl", &v) == ESP_OK) {
+        s_best_lvl = v;
+    }
+    if (nvs_get_u32(h, "clears", &v) == ESP_OK) {
+        s_clears = v;
+    }
     nvs_close(h);
 }
 
@@ -480,6 +490,8 @@ static void nvs_save_stats(void) {
     (void)nvs_set_u32(h, "best_ms", s_best_ms);
     (void)nvs_set_u32(h, "best_gold", s_best_gold);
     (void)nvs_set_u32(h, "tot_gold", s_total_gold);
+    (void)nvs_set_u32(h, "best_lvl", s_best_lvl);
+    (void)nvs_set_u32(h, "clears", s_clears);
     (void)nvs_commit(h);
     nvs_close(h);
 }
@@ -1095,12 +1107,33 @@ static void check_triggers(const MazeLevel *lv) {
                 if (s_hearts <= 0) {
                     s_hearts = 0;
                     s_state = MAZE_ST_GAMEOVER;
+                    if ((uint32_t)(s_lvl + 1) > s_best_lvl) {
+                        s_best_lvl = (uint32_t)(s_lvl + 1);
+                    }
+                    if (s_run_gold > s_best_gold) {
+                        s_best_gold = s_run_gold;
+                    }
+                    if (s_best_lvl > 0 || s_run_gold > 0) {
+                        nvs_save_stats();
+                    }
                     render_hud();
                     app_audio_play(APP_SFX_GAME_OVER);
-                    char body[96];
-                    snprintf(body, sizeof(body),
-                             app_tr("Level %d/%d\nGold: %lu", "Level %d/%d\nGold: %lu"),
-                             s_lvl + 1, MAZE_LEVEL_COUNT, (unsigned long)s_run_gold);
+                    char body[144];
+                    if (s_best_ms > 0) {
+                        char bbuf[16];
+                        format_time_ms(s_best_ms, bbuf, sizeof(bbuf));
+                        snprintf(body, sizeof(body),
+                                 app_tr("Level %d/%d  |  Gold: %lu\nBest: L%lu | %lu g | %s",
+                                        "Level %d/%d  |  Gold: %lu\nBest: L%lu | %lu g | %s"),
+                                 s_lvl + 1, MAZE_LEVEL_COUNT, (unsigned long)s_run_gold,
+                                 (unsigned long)s_best_lvl, (unsigned long)s_best_gold, bbuf);
+                    } else {
+                        snprintf(body, sizeof(body),
+                                 app_tr("Level %d/%d  |  Gold: %lu\nBest: L%lu | %lu g",
+                                        "Level %d/%d  |  Gold: %lu\nBest: L%lu | %lu g"),
+                                 s_lvl + 1, MAZE_LEVEL_COUNT, (unsigned long)s_run_gold,
+                                 (unsigned long)s_best_lvl, (unsigned long)s_best_gold);
+                    }
                     show_overlay(1, app_tr("GEFALLEN!", "FALLEN!"), body,
                                  app_tr("NEUER RUN", "NEW RUN"), 2);
                 } else {
@@ -1130,14 +1163,25 @@ static void check_triggers(const MazeLevel *lv) {
 
             if (s_lvl + 1 < MAZE_LEVEL_COUNT) {
                 s_state = MAZE_ST_CLEAR;
+                if ((uint32_t)(s_lvl + 1) > s_best_lvl) {
+                    s_best_lvl = (uint32_t)(s_lvl + 1);
+                }
+                if (s_run_gold > s_best_gold) {
+                    s_best_gold = s_run_gold;
+                }
+                nvs_save_stats();
                 snprintf(body, sizeof(body),
-                         app_tr("%s\nGold: %lu  |  Zeit: %s", "%s\nGold: %lu  |  Time: %s"),
+                         app_tr("%s\nGold: %lu  |  Zeit: %s\nBest: L%lu | %lu g",
+                                "%s\nGold: %lu  |  Time: %s\nBest: L%lu | %lu g"),
                          app_tr(lv->name_de, lv->name_en),
-                         (unsigned long)s_run_gold, tbuf);
+                         (unsigned long)s_run_gold, tbuf,
+                         (unsigned long)s_best_lvl, (unsigned long)s_best_gold);
                 show_overlay(1, app_tr("PORTAL ERREICHT!", "PORTAL REACHED!"), body,
                              app_tr("WEITER", "NEXT"), 1);
             } else {
                 s_state = MAZE_ST_VICTORY;
+                s_best_lvl = MAZE_LEVEL_COUNT;
+                s_clears++;
                 s_total_gold += s_run_gold;
                 s_new_record = 0;
                 if (s_best_ms == 0 || s_run_elapsed_ms < s_best_ms) {
@@ -1150,11 +1194,11 @@ static void check_triggers(const MazeLevel *lv) {
                 nvs_save_stats();
                 format_time_ms(s_best_ms, bbuf, sizeof(bbuf));
                 snprintf(body, sizeof(body),
-                         app_tr("Zeit: %s (Best: %s)%s\nGold: %lu  |  Gesamt: %lu",
-                                "Time: %s (Best: %s)%s\nGold: %lu  |  Total: %lu"),
+                         app_tr("Zeit: %s (Best: %s)%s\nGold: %lu | Siege: %lu",
+                                "Time: %s (Best: %s)%s\nGold: %lu | Clears: %lu"),
                          tbuf, bbuf,
                          s_new_record ? app_tr("\nNEUER REKORD!", "\nNEW RECORD!") : "",
-                         (unsigned long)s_run_gold, (unsigned long)s_total_gold);
+                         (unsigned long)s_run_gold, (unsigned long)s_clears);
                 show_overlay(1, app_tr("SIEG!", "VICTORY!"), body,
                              app_tr("NEUER RUN", "NEW RUN"), 1);
             }
@@ -1416,8 +1460,8 @@ static void maze_app_init(const AppHostCtx *ctx) {
 
     /* Overlay fuer Level-Clear / Sieg / Game-Over */
     s_overlay_box = lv_obj_create(s_layer);
-    lv_obj_set_size(s_overlay_box, 290, 152);
-    lv_obj_align(s_overlay_box, LV_ALIGN_TOP_MID, 0, 162);
+    lv_obj_set_size(s_overlay_box, 290, 166);
+    lv_obj_align(s_overlay_box, LV_ALIGN_TOP_MID, 0, 154);
     lv_obj_set_style_bg_color(s_overlay_box, lv_color_make(12, 10, 18), 0);
     lv_obj_set_style_bg_opa(s_overlay_box, LV_OPA_90, 0);
     lv_obj_set_style_radius(s_overlay_box, 16, 0);
@@ -1442,11 +1486,11 @@ static void maze_app_init(const AppHostCtx *ctx) {
 
     /* Touch-Buttons direkt auf Root-Screen */
     s_zero_btn = app_make_btn(ctx->scr, "Null", on_zero_btn, NULL);
-    lv_obj_set_size(s_zero_btn, 72, 28);
-    lv_obj_align(s_zero_btn, LV_ALIGN_TOP_MID, -40, 414);
+    lv_obj_set_size(s_zero_btn, 104, 38);
+    lv_obj_align(s_zero_btn, LV_ALIGN_TOP_MID, -58, 404);
     lv_obj_set_style_radius(s_zero_btn, 14, 0);
     lv_obj_set_style_border_width(s_zero_btn, 1, 0);
-    lv_obj_set_ext_click_area(s_zero_btn, 8);
+    lv_obj_set_ext_click_area(s_zero_btn, 16);
     lv_obj_t *zlab = lv_obj_get_child(s_zero_btn, 0);
     if (zlab) {
         lv_obj_set_style_text_font(zlab, &lv_font_montserrat_14, 0);
@@ -1454,11 +1498,11 @@ static void maze_app_init(const AppHostCtx *ctx) {
     app_set_hidden(s_zero_btn, 1);
 
     s_reset_btn = app_make_btn(ctx->scr, "Neu", on_reset_btn, NULL);
-    lv_obj_set_size(s_reset_btn, 72, 28);
-    lv_obj_align(s_reset_btn, LV_ALIGN_TOP_MID, 40, 414);
+    lv_obj_set_size(s_reset_btn, 104, 38);
+    lv_obj_align(s_reset_btn, LV_ALIGN_TOP_MID, 58, 404);
     lv_obj_set_style_radius(s_reset_btn, 14, 0);
     lv_obj_set_style_border_width(s_reset_btn, 1, 0);
-    lv_obj_set_ext_click_area(s_reset_btn, 8);
+    lv_obj_set_ext_click_area(s_reset_btn, 16);
     lv_obj_t *rlab = lv_obj_get_child(s_reset_btn, 0);
     if (rlab) {
         lv_obj_set_style_text_font(rlab, &lv_font_montserrat_14, 0);
@@ -1466,8 +1510,9 @@ static void maze_app_init(const AppHostCtx *ctx) {
     app_set_hidden(s_reset_btn, 1);
 
     s_overlay_btn = app_make_btn(ctx->scr, "WEITER", on_overlay_btn, NULL);
-    lv_obj_set_size(s_overlay_btn, 176, 44);
-    lv_obj_align(s_overlay_btn, LV_ALIGN_TOP_MID, 0, 294);
+    lv_obj_set_size(s_overlay_btn, 204, 48);
+    lv_obj_align(s_overlay_btn, LV_ALIGN_TOP_MID, 0, 298);
+    lv_obj_set_ext_click_area(s_overlay_btn, 16);
     app_set_hidden(s_overlay_btn, 1);
 }
 

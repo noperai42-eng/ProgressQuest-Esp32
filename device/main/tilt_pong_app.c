@@ -467,7 +467,7 @@ static void tpong_enter(void) {
     if (s_tm) {
         lv_timer_resume(s_tm);
     }
-    ESP_LOGI(TAG, "Neigungs-Pong aktiv (Siege=%lu, Serie=%lu, IMU=%d)",
+    ESP_LOGI(TAG, "Schild-Duell aktiv (Siege=%lu, Serie=%lu, IMU=%d)",
              (unsigned long)s_wins, (unsigned long)s_best_streak,
              imu_qmi8658_ready() ? 1 : 0);
 }
@@ -495,10 +495,10 @@ static void tpong_side_key(int dir) {
 
 const AppDesc k_tilt_pong_app = {
     .id = "tilt_pong",
-    .title_de = "Neigungs-Pong",
-    .title_en = "Tilt Pong",
-    .subtitle_de = "IMU-Ping-Pong",
-    .subtitle_en = "IMU Ping-Pong",
+    .title_de = "Schild-Duell",
+    .title_en = "Shield Duel",
+    .subtitle_de = "IMU-Schildkampf",
+    .subtitle_en = "IMU Shield Pong",
     .accent = 0,
     .init = tpong_init,
     .enter = tpong_enter,
