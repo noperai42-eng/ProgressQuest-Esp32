@@ -13,6 +13,11 @@
 
 #include "bsp/esp-bsp.h"
 #include "bsp/esp32_s3_touch_amoled_1_75.h"
+#include "bsp/touch.h"
+#include "esp_lcd_panel_io.h"
+#include "esp_lcd_panel_ops.h"
+#include "esp_heap_caps.h"
+#include "freertos/semphr.h"
 #include "lvgl.h"
 
 #include "app_host.h"
@@ -435,6 +440,116 @@ static void handle_cmd(const tami_cmd_t *c, int rate) {
     }
 }
 
+static void lcd_rounder_cb(lv_event_t *e) {
+    lv_area_t *area = (lv_area_t *)lv_event_get_param(e);
+    uint16_t x1 = area->x1;
+    uint16_t x2 = area->x2;
+    uint16_t y1 = area->y1;
+    uint16_t y2 = area->y2;
+    area->x1 = (x1 >> 1) << 1;
+    area->y1 = (y1 >> 1) << 1;
+    area->x2 = ((x2 >> 1) << 1) + 1;
+    area->y2 = ((y2 >> 1) << 1) + 1;
+}
+
+static bool on_clear_trans_done(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *edata, void *user_ctx) {
+    (void)io;
+    (void)edata;
+    SemaphoreHandle_t sem = (SemaphoreHandle_t)user_ctx;
+    BaseType_t wake = pdFALSE;
+    xSemaphoreGiveFromISR(sem, &wake);
+    return wake == pdTRUE;
+}
+
+static lv_display_t *init_display_180(void) {
+    bsp_display_cfg_t disp_cfg = {
+        .lv_adapter_cfg = ESP_LV_ADAPTER_DEFAULT_CONFIG(),
+        .rotation = ESP_LV_ADAPTER_ROTATE_0,
+        .tear_avoid_mode = ESP_LV_ADAPTER_TEAR_AVOID_MODE_NONE,
+        .touch_flags = {
+            .swap_xy = 0,
+            .mirror_x = 0,
+            .mirror_y = 0,
+        },
+    };
+    if (esp_lv_adapter_init(&disp_cfg.lv_adapter_cfg) != ESP_OK) {
+        return NULL;
+    }
+
+    const bsp_display_config_t lcd_cfg = {
+        .max_transfer_sz = BSP_LCD_H_RES * BSP_LCD_V_RES * BSP_LCD_BITS_PER_PIXEL / 8,
+    };
+    esp_lcd_panel_handle_t panel = NULL;
+    esp_lcd_panel_io_handle_t panel_io = NULL;
+    if (bsp_display_new(&lcd_cfg, &panel, &panel_io) != ESP_OK || !panel || !panel_io) {
+        return NULL;
+    }
+
+    /* Hardware 180-Grad-Drehung (MADCTL=0xC0) */
+    (void)bsp_display_rotation_set(BSP_DISPLAY_ROTATE_180);
+
+    /* Komplette 480x466 CO5300-GRAM synchron schwarz loeschen (verhindert gruene Randspalten). */
+    SemaphoreHandle_t done_sem = xSemaphoreCreateBinary();
+    uint16_t *zero_buf = (uint16_t *)heap_caps_calloc(480u * 8u, sizeof(uint16_t), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    if (done_sem && zero_buf) {
+        esp_lcd_panel_io_callbacks_t cbs = { .on_color_trans_done = on_clear_trans_done };
+        (void)esp_lcd_panel_io_register_event_callbacks(panel_io, &cbs, done_sem);
+        (void)esp_lcd_panel_set_gap(panel, 0, 0);
+        for (int y = 0; y < 466; y += 8) {
+            int h = (y + 8 <= 466) ? 8 : (466 - y);
+            if (esp_lcd_panel_draw_bitmap(panel, 0, y, 480, y + h, zero_buf) == ESP_OK) {
+                (void)xSemaphoreTake(done_sem, pdMS_TO_TICKS(100));
+            }
+        }
+        esp_lcd_panel_io_callbacks_t empty_cbs = {0};
+        (void)esp_lcd_panel_io_register_event_callbacks(panel_io, &empty_cbs, NULL);
+    }
+    if (zero_buf) {
+        heap_caps_free(zero_buf);
+    }
+    if (done_sem) {
+        vSemaphoreDelete(done_sem);
+    }
+
+    /* Gespiegelter CO5300-Spaltenoffset bei MADCTL=0xC0: 480 - 466 - 6 = 8 */
+    ESP_ERROR_CHECK(esp_lcd_panel_set_gap(panel, 8, 0));
+
+    esp_lv_adapter_display_config_t lv_disp_cfg = {
+        .panel = panel,
+        .panel_io = panel_io,
+        .profile = {
+            .interface = ESP_LV_ADAPTER_PANEL_IF_OTHER,
+            .rotation = ESP_LV_ADAPTER_ROTATE_0,
+            .hor_res = BSP_LCD_H_RES,
+            .ver_res = BSP_LCD_V_RES,
+            .buffer_height = 50,
+            .use_psram = true,
+            .enable_ppa_accel = false,
+            .require_double_buffer = true,
+        },
+        .tear_avoid_mode = ESP_LV_ADAPTER_TEAR_AVOID_MODE_NONE,
+    };
+    lv_display_t *disp = esp_lv_adapter_register_display(&lv_disp_cfg);
+    if (!disp) {
+        return NULL;
+    }
+    lv_display_add_event_cb(disp, lcd_rounder_cb, LV_EVENT_INVALIDATE_AREA, NULL);
+
+    esp_lcd_touch_handle_t tp = NULL;
+    if (bsp_touch_new(&disp_cfg, &tp) != ESP_OK || !tp) {
+        return NULL;
+    }
+    const esp_lv_adapter_touch_config_t touch_cfg = ESP_LV_ADAPTER_TOUCH_DEFAULT_CONFIG(disp, tp);
+    if (!esp_lv_adapter_register_touch(&touch_cfg)) {
+        return NULL;
+    }
+    if (bsp_display_brightness_init() != ESP_OK) {
+        return NULL;
+    }
+    ESP_ERROR_CHECK(esp_lv_adapter_start());
+    return disp;
+}
+
 void app_main(void) {
     esp_err_t err = nvs_flash_init();
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
@@ -453,7 +568,7 @@ void app_main(void) {
         }
     }
 
-    lv_display_t *disp = bsp_display_start();
+    lv_display_t *disp = init_display_180();
     if (!disp) {
         ESP_LOGE(TAG, "display start failed");
         return;

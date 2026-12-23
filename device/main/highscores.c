@@ -17,7 +17,7 @@ typedef struct {
     HsEntry entries[HS_MAX_ENTRIES];
 } HsBlob;
 
-static const char k_alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+static const char k_alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789. ";
 #define ALPHA_LEN ((int)(sizeof(k_alphabet) - 1))
 
 /* Picker-Zustand */
@@ -199,13 +199,14 @@ void hs_picker_init(const AppHostCtx *ctx) {
     s_ud = NULL;
 
     s_box = lv_obj_create(ctx->scr);
-    lv_obj_set_size(s_box, 316, 268);
-    lv_obj_align(s_box, LV_ALIGN_CENTER, 0, 8);
+    lv_obj_set_size(s_box, 316, 276);
+    lv_obj_align(s_box, LV_ALIGN_CENTER, 0, 0);
     lv_obj_set_style_bg_color(s_box, lv_color_make(18, 14, 24), 0);
     lv_obj_set_style_bg_opa(s_box, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(s_box, 16, 0);
     lv_obj_set_style_border_color(s_box, lv_color_make(255, 218, 102), 0);
     lv_obj_set_style_border_width(s_box, 2, 0);
+    lv_obj_set_style_pad_all(s_box, 0, 0);
     lv_obj_set_scrollable(s_box, false);
     lv_obj_set_clickable(s_box, true);
     app_set_hidden(s_box, 1);
@@ -213,23 +214,24 @@ void hs_picker_init(const AppHostCtx *ctx) {
     s_title_lab = lv_label_create(s_box);
     lv_obj_set_style_text_font(s_title_lab, &lv_font_montserrat_20, 0);
     lv_obj_set_style_text_color(s_title_lab, lv_color_make(255, 224, 128), 0);
-    lv_obj_align(s_title_lab, LV_ALIGN_TOP_MID, 0, 2);
+    lv_obj_align(s_title_lab, LV_ALIGN_TOP_MID, 0, 10);
 
     s_sub_lab = lv_label_create(s_box);
     lv_obj_set_style_text_font(s_sub_lab, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(s_sub_lab, lv_color_make(224, 210, 184), 0);
-    lv_obj_align(s_sub_lab, LV_ALIGN_TOP_MID, 0, 30);
+    lv_obj_align(s_sub_lab, LV_ALIGN_TOP_MID, 0, 36);
 
     const int ox[4] = {-96, -32, 32, 96};
     for (int i = 0; i < 4; i++) {
         s_char_box[i] = lv_obj_create(s_box);
-        lv_obj_set_size(s_char_box[i], 52, 42);
-        lv_obj_align(s_char_box[i], LV_ALIGN_TOP_MID, ox[i], 102);
+        lv_obj_set_size(s_char_box[i], 54, 44);
+        lv_obj_align(s_char_box[i], LV_ALIGN_CENTER, ox[i], -4);
         lv_obj_set_style_bg_color(s_char_box[i], lv_color_make(36, 28, 44), 0);
         lv_obj_set_style_bg_opa(s_char_box[i], LV_OPA_COVER, 0);
         lv_obj_set_style_radius(s_char_box[i], 8, 0);
         lv_obj_set_style_border_color(s_char_box[i], lv_color_make(220, 184, 98), 0);
         lv_obj_set_style_border_width(s_char_box[i], 2, 0);
+        lv_obj_set_style_pad_all(s_char_box[i], 0, 0);
         lv_obj_set_scrollable(s_char_box[i], false);
         lv_obj_set_clickable(s_char_box[i], false);
 
@@ -240,14 +242,14 @@ void hs_picker_init(const AppHostCtx *ctx) {
 
         /* Hoch/Runter-Buttons direkt auf ctx->scr */
         s_up_btn[i] = app_make_btn(ctx->scr, "^", on_step_btn, (void *)(intptr_t)(i | 0x4));
-        lv_obj_set_size(s_up_btn[i], 52, 36);
+        lv_obj_set_size(s_up_btn[i], 54, 36);
         lv_obj_align(s_up_btn[i], LV_ALIGN_CENTER, ox[i], -52);
         lv_obj_set_ext_click_area(s_up_btn[i], 4);
         app_set_hidden(s_up_btn[i], 1);
 
         s_dn_btn[i] = app_make_btn(ctx->scr, "v", on_step_btn, (void *)(intptr_t)(i));
-        lv_obj_set_size(s_dn_btn[i], 52, 36);
-        lv_obj_align(s_dn_btn[i], LV_ALIGN_CENTER, ox[i], 42);
+        lv_obj_set_size(s_dn_btn[i], 54, 36);
+        lv_obj_align(s_dn_btn[i], LV_ALIGN_CENTER, ox[i], 44);
         lv_obj_set_ext_click_area(s_dn_btn[i], 4);
         app_set_hidden(s_dn_btn[i], 1);
     }
@@ -255,7 +257,7 @@ void hs_picker_init(const AppHostCtx *ctx) {
     s_ok_btn = app_make_btn(ctx->scr, "OK", on_ok_btn, NULL);
     app_style_btn(s_ok_btn, 1);
     lv_obj_set_size(s_ok_btn, 160, 38);
-    lv_obj_align(s_ok_btn, LV_ALIGN_CENTER, 0, 102);
+    lv_obj_align(s_ok_btn, LV_ALIGN_CENTER, 0, 104);
     lv_obj_set_ext_click_area(s_ok_btn, 8);
     app_set_hidden(s_ok_btn, 1);
 

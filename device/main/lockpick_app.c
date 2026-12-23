@@ -17,6 +17,7 @@ static const char *NVS_NS = "pocket_lock";
 
 #define LOCK_MAX_PINS       5
 #define LOCK_MAX_PICKS      3
+#define LOCK_MAX_LEVELS     25
 #define LOCK_CENTER_DY      7
 #define LOCK_ARC_W          10
 #define LOCK_HIT_TOL_DEG    3.5f
@@ -26,7 +27,8 @@ typedef enum {
     LOCK_ST_PLAY = 0,
     LOCK_ST_OPEN = 1,
     LOCK_ST_GAMEOVER = 2,
-    LOCK_ST_TOP5 = 3
+    LOCK_ST_TOP5 = 3,
+    LOCK_ST_VICTORY = 4
 } LockState;
 
 static const int k_ring_diam[LOCK_MAX_PINS] = {300, 250, 200, 150, 100};
@@ -154,7 +156,7 @@ static void nvs_save_stats(void) {
 
 static void render_hud(void) {
     char buf[32];
-    snprintf(buf, sizeof(buf), "%s%d", app_tr("T", "C"), s_chest);
+    snprintf(buf, sizeof(buf), "%s%d/%d", app_tr("T", "C"), s_chest, LOCK_MAX_LEVELS);
     lv_label_set_text(s_hud_lvl_lab, buf);
 
     for (int i = 0; i < LOCK_MAX_PICKS; i++) {
@@ -269,16 +271,20 @@ static void show_overlay(int show, const char *title, const char *body, const ch
 static void setup_pin(int pin) {
     s_pin_idx = pin;
 
-    int spd = 118 + (s_chest - 1) * 18 + pin * 16;
-    if (spd > 320) {
-        spd = 320;
+    int spd = 114 + (s_chest - 1) * 9 + pin * 14;
+    if (spd < 114) {
+        spd = 114;
+    } else if (spd > 350) {
+        spd = 350;
     }
     s_speed_dps = (float)spd;
     s_dir = (pin & 1) ? -1.0f : 1.0f;
 
-    int w = 54 - (s_chest - 1) * 4 - pin * 3;
-    if (w < 24) {
-        w = 24;
+    int w = 56 - ((s_chest - 1) * 14) / 10 - pin * 2;
+    if (w < 22) {
+        w = 22;
+    } else if (w > 56) {
+        w = 56;
     }
     s_sweet_width = (float)w;
 
@@ -291,10 +297,10 @@ static void setup_pin(int pin) {
 }
 
 static void start_chest(int chest) {
-    s_chest = (chest < 1) ? 1 : chest;
-    if (s_chest <= 2) {
+    s_chest = (chest < 1) ? 1 : ((chest > LOCK_MAX_LEVELS) ? LOCK_MAX_LEVELS : chest);
+    if (s_chest <= 4) {
         s_pin_total = 3;
-    } else if (s_chest <= 4) {
+    } else if (s_chest <= 12) {
         s_pin_total = 4;
     } else {
         s_pin_total = 5;
@@ -331,7 +337,7 @@ static void show_top5_overlay(void) {
 }
 
 static void on_lock_hs_done(const char *name4, void *ud) {
-    (void)ud;
+    int won = (int)(intptr_t)ud;
     if (!s_active) {
         return;
     }
@@ -339,9 +345,11 @@ static void on_lock_hs_done(const char *name4, void *ud) {
     hs_save(NVS_NS, &s_hs);
     char body[192];
     hs_format_lines(&s_hs, body, sizeof(body), " g");
-    s_state = LOCK_ST_GAMEOVER;
-    show_overlay(1, app_tr("VERRIEGELT!", "LOCK JAMMED!"), body,
-                 app_tr("NEUER RUN", "NEW RUN"), 2);
+    s_state = won ? LOCK_ST_VICTORY : LOCK_ST_GAMEOVER;
+    show_overlay(1,
+                 won ? app_tr("MEISTER-DIEB!", "MASTER THIEF!")
+                     : app_tr("VERRIEGELT!", "LOCK JAMMED!"),
+                 body, app_tr("NEUER RUN", "NEW RUN"), won ? 1 : 2);
 }
 
 static void try_pick(void) {
@@ -360,11 +368,16 @@ static void try_pick(void) {
         if (s_pin_idx + 1 >= s_pin_total) {
             /* Schloss komplett geknackt! */
             uint32_t base_r = (uint32_t)(10 * s_chest + 5 * s_picks);
-            uint32_t par_ms = (uint32_t)s_pin_total * 5000u;
+            uint32_t par_ms = (uint32_t)s_pin_total * 5200u;
+            uint32_t max_tb = 20u + (uint32_t)s_chest * 2u;
             uint32_t time_bonus = (s_chest_elapsed_ms < par_ms)
-                                      ? (((par_ms - s_chest_elapsed_ms) * 25u) / par_ms)
+                                      ? (((par_ms - s_chest_elapsed_ms) * max_tb) / par_ms)
                                       : 0u;
             uint32_t reward = base_r + time_bonus;
+            int all_done = (s_chest >= LOCK_MAX_LEVELS) ? 1 : 0;
+            if (all_done) {
+                reward += 250u;
+            }
             s_gold += reward;
             s_tot_locks++;
             s_new_record = 0;
@@ -377,25 +390,48 @@ static void try_pick(void) {
             }
             nvs_save_stats();
 
-            s_state = LOCK_ST_OPEN;
             s_flash_kind = 3;
             s_flash_s = 0.45f;
             render_rings();
             update_marker(1);
             update_core_flash();
             render_hud();
-            app_audio_play(APP_SFX_LOCK_OPEN);
+            app_audio_play(all_done ? APP_SFX_LEVEL_UP : APP_SFX_LOCK_OPEN);
 
-            char body[144];
-            snprintf(body, sizeof(body),
-                     app_tr("Truhe %d geknackt! (%lus)\n+%lu (Basis %lu + Zeit +%lu)\nGesamt: %lu g%s",
-                            "Chest %d open! (%lus)\n+%lu (Base %lu + Time +%lu)\nTotal: %lu g%s"),
-                     s_chest, (unsigned long)(s_chest_elapsed_ms / 1000u),
-                     (unsigned long)reward, (unsigned long)base_r, (unsigned long)time_bonus,
-                     (unsigned long)s_gold,
-                     s_new_record ? app_tr("\nNEUER REKORD!", "\nNEW RECORD!") : "");
-            show_overlay(1, app_tr("GEKNACKT!", "UNLOCKED!"), body,
-                         app_tr("WEITER", "NEXT"), 1);
+            if (all_done) {
+                s_state = LOCK_ST_VICTORY;
+                if (!s_hs_submitted && hs_qualifies(&s_hs, s_gold)) {
+                    s_hs_submitted = 1;
+                    char sub[64];
+                    snprintf(sub, sizeof(sub), app_tr("Score: %lu g", "Score: %lu g"), (unsigned long)s_gold);
+                    show_overlay(0, "", "", "", 0);
+                    app_set_hidden(s_tap_btn, 1);
+                    app_set_hidden(s_reset_btn, 1);
+                    app_set_hidden(s_top5_btn, 1);
+                    hs_picker_open(app_tr("MEISTER-DIEB!", "MASTER THIEF!"), sub,
+                                   on_lock_hs_done, (void *)(intptr_t)1);
+                } else {
+                    char body[144];
+                    snprintf(body, sizeof(body),
+                             app_tr("Alle %d Truhen geknackt!\nBonus: +250 g\nGesamt: %lu g",
+                                    "All %d chests unlocked!\nBonus: +250 g\nTotal: %lu g"),
+                             LOCK_MAX_LEVELS, (unsigned long)s_gold);
+                    show_overlay(1, app_tr("MEISTER-DIEB!", "MASTER THIEF!"), body,
+                                 app_tr("NEUER RUN", "NEW RUN"), 1);
+                }
+            } else {
+                s_state = LOCK_ST_OPEN;
+                char body[144];
+                snprintf(body, sizeof(body),
+                         app_tr("Truhe %d/%d geknackt! (%lus)\n+%lu (Basis %lu + Zeit +%lu)\nGesamt: %lu g%s",
+                                "Chest %d/%d open! (%lus)\n+%lu (Base %lu + Time +%lu)\nTotal: %lu g%s"),
+                         s_chest, LOCK_MAX_LEVELS, (unsigned long)(s_chest_elapsed_ms / 1000u),
+                         (unsigned long)reward, (unsigned long)base_r, (unsigned long)time_bonus,
+                         (unsigned long)s_gold,
+                         s_new_record ? app_tr("\nNEUER REKORD!", "\nNEW RECORD!") : "");
+                show_overlay(1, app_tr("GEKNACKT!", "UNLOCKED!"), body,
+                             app_tr("WEITER", "NEXT"), 1);
+            }
         } else {
             app_audio_play(APP_SFX_LOCK_PIN);
             setup_pin(s_pin_idx + 1);
@@ -529,7 +565,7 @@ static void on_overlay_btn(lv_event_t *e) {
         render_rings();
         update_marker(1);
         render_hud();
-    } else if (s_state == LOCK_ST_GAMEOVER) {
+    } else if (s_state == LOCK_ST_GAMEOVER || s_state == LOCK_ST_VICTORY) {
         start_new_run();
     }
 }
@@ -632,7 +668,7 @@ static void lockpick_app_init(const AppHostCtx *ctx) {
 
     /* Kompaktes oberes HUD unterhalb von < Menue & Akku-Pill */
     s_hud_chip = app_make_chip(s_layer, 1);
-    lv_obj_set_size(s_hud_chip, 238, 24);
+    lv_obj_set_size(s_hud_chip, 256, 24);
     lv_obj_set_style_pad_all(s_hud_chip, 0, 0);
     lv_obj_align(s_hud_chip, LV_ALIGN_TOP_MID, 0, 48);
 
@@ -652,14 +688,14 @@ static void lockpick_app_init(const AppHostCtx *ctx) {
         lv_obj_set_style_border_width(bar, 1, 0);
         lv_obj_set_clickable(bar, false);
         lv_obj_set_scrollable(bar, false);
-        lv_obj_align(bar, LV_ALIGN_LEFT_MID, 46 + i * 10, 0);
+        lv_obj_align(bar, LV_ALIGN_LEFT_MID, 66 + i * 10, 0);
         s_pick_bar[i] = bar;
     }
 
     s_hud_gold_lab = lv_label_create(s_hud_chip);
     lv_obj_set_style_text_font(s_hud_gold_lab, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(s_hud_gold_lab, lv_color_make(255, 212, 86), 0);
-    lv_obj_align(s_hud_gold_lab, LV_ALIGN_LEFT_MID, 88, 0);
+    lv_obj_align(s_hud_gold_lab, LV_ALIGN_LEFT_MID, 106, 0);
 
     s_hud_best_lab = lv_label_create(s_hud_chip);
     lv_obj_set_style_text_font(s_hud_best_lab, &lv_font_montserrat_14, 0);
@@ -668,8 +704,8 @@ static void lockpick_app_init(const AppHostCtx *ctx) {
 
     /* Overlay fuer Truhe offen / Game Over */
     s_overlay_box = lv_obj_create(s_layer);
-    lv_obj_set_size(s_overlay_box, 290, 152);
-    lv_obj_align(s_overlay_box, LV_ALIGN_TOP_MID, 0, 162);
+    lv_obj_set_size(s_overlay_box, 296, 164);
+    lv_obj_align(s_overlay_box, LV_ALIGN_TOP_MID, 0, 154);
     lv_obj_set_style_bg_color(s_overlay_box, lv_color_make(12, 10, 18), 0);
     lv_obj_set_style_bg_opa(s_overlay_box, LV_OPA_90, 0);
     lv_obj_set_style_radius(s_overlay_box, 16, 0);
@@ -685,29 +721,29 @@ static void lockpick_app_init(const AppHostCtx *ctx) {
     lv_obj_align(s_overlay_title, LV_ALIGN_TOP_MID, 0, 4);
 
     s_overlay_body = lv_label_create(s_overlay_box);
-    lv_obj_set_width(s_overlay_body, 262);
+    lv_obj_set_width(s_overlay_body, 268);
     lv_label_set_long_mode(s_overlay_body, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(s_overlay_body, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_color(s_overlay_body, lv_color_make(238, 228, 208), 0);
     lv_obj_set_style_text_font(s_overlay_body, &lv_font_montserrat_14, 0);
     lv_obj_align(s_overlay_body, LV_ALIGN_TOP_MID, 0, 38);
 
-    /* Unsichtbare zentrale Touch-Flaeche zum Einrasten (LV_EVENT_PRESSED) */
+    /* Vollbreite Touch-Flaeche zum Einrasten inkl. linkem/rechtem Rand (LV_EVENT_PRESSED) */
     s_tap_btn = lv_button_create(ctx->scr);
     lv_obj_remove_style_all(s_tap_btn);
-    lv_obj_set_size(s_tap_btn, 332, 332);
-    lv_obj_align(s_tap_btn, LV_ALIGN_CENTER, 0, LOCK_CENTER_DY);
+    lv_obj_set_size(s_tap_btn, 466, 352);
+    lv_obj_align(s_tap_btn, LV_ALIGN_TOP_MID, 0, 50);
     lv_obj_set_clickable(s_tap_btn, true);
     lv_obj_set_scrollable(s_tap_btn, false);
     lv_obj_add_event_cb(s_tap_btn, on_tap_lock, LV_EVENT_PRESSED, NULL);
     app_set_hidden(s_tap_btn, 1);
 
     s_reset_btn = app_make_btn(ctx->scr, "Neu", on_reset_btn, NULL);
-    lv_obj_set_size(s_reset_btn, 92, 28);
-    lv_obj_align(s_reset_btn, LV_ALIGN_TOP_MID, -56, 414);
+    lv_obj_set_size(s_reset_btn, 104, 36);
+    lv_obj_align(s_reset_btn, LV_ALIGN_TOP_MID, -58, 406);
     lv_obj_set_style_radius(s_reset_btn, 14, 0);
     lv_obj_set_style_border_width(s_reset_btn, 1, 0);
-    lv_obj_set_ext_click_area(s_reset_btn, 8);
+    lv_obj_set_ext_click_area(s_reset_btn, 16);
     lv_obj_t *rlab = lv_obj_get_child(s_reset_btn, 0);
     if (rlab) {
         lv_obj_set_style_text_font(rlab, &lv_font_montserrat_14, 0);
@@ -715,11 +751,11 @@ static void lockpick_app_init(const AppHostCtx *ctx) {
     app_set_hidden(s_reset_btn, 1);
 
     s_top5_btn = app_make_btn(ctx->scr, "Top 5", on_top5_btn, NULL);
-    lv_obj_set_size(s_top5_btn, 92, 28);
-    lv_obj_align(s_top5_btn, LV_ALIGN_TOP_MID, 56, 414);
+    lv_obj_set_size(s_top5_btn, 104, 36);
+    lv_obj_align(s_top5_btn, LV_ALIGN_TOP_MID, 58, 406);
     lv_obj_set_style_radius(s_top5_btn, 14, 0);
     lv_obj_set_style_border_width(s_top5_btn, 1, 0);
-    lv_obj_set_ext_click_area(s_top5_btn, 8);
+    lv_obj_set_ext_click_area(s_top5_btn, 16);
     lv_obj_t *tlab = lv_obj_get_child(s_top5_btn, 0);
     if (tlab) {
         lv_obj_set_style_text_font(tlab, &lv_font_montserrat_14, 0);
@@ -727,8 +763,9 @@ static void lockpick_app_init(const AppHostCtx *ctx) {
     app_set_hidden(s_top5_btn, 1);
 
     s_overlay_btn = app_make_btn(ctx->scr, "WEITER", on_overlay_btn, NULL);
-    lv_obj_set_size(s_overlay_btn, 176, 44);
-    lv_obj_align(s_overlay_btn, LV_ALIGN_TOP_MID, 0, 294);
+    lv_obj_set_size(s_overlay_btn, 196, 46);
+    lv_obj_align(s_overlay_btn, LV_ALIGN_TOP_MID, 0, 298);
+    lv_obj_set_ext_click_area(s_overlay_btn, 14);
     app_set_hidden(s_overlay_btn, 1);
 }
 
@@ -771,7 +808,7 @@ static void lockpick_app_side_key(int dir) {
         } else if (s_state == LOCK_ST_OPEN) {
             app_audio_play(APP_SFX_CLICK);
             start_chest(s_chest + 1);
-        } else if (s_state == LOCK_ST_GAMEOVER) {
+        } else if (s_state == LOCK_ST_GAMEOVER || s_state == LOCK_ST_VICTORY) {
             app_audio_play(APP_SFX_CLICK);
             start_new_run();
         }
