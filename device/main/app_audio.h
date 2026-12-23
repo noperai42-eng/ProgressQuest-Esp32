@@ -27,7 +27,11 @@ typedef enum {
     APP_SFX_PUCK_GOAL,
     APP_SFX_SWORD_CLANG,
     APP_SFX_GOBLIN_BUILD,
-    APP_SFX_GOBLIN_SAVE
+    APP_SFX_GOBLIN_SAVE,
+    APP_SFX_ANVIL,
+    APP_SFX_BUBBLE,
+    APP_SFX_BOW_SHOT,
+    APP_SFX_ARROW_HIT
 } AppSfx;
 
 typedef enum {
@@ -42,6 +46,12 @@ typedef enum {
     APP_BGM_DUEL,
     APP_BGM_GOBLINS,
     APP_BGM_TILTPONG,
+    APP_BGM_FORGE,
+    APP_BGM_ALCHEMY,
+    APP_BGM_CARAVAN,
+    APP_BGM_TAVERN,
+    APP_BGM_ARCHERY,
+    APP_BGM_DODGER,
     APP_BGM_COUNT
 } AppBgmTrack;
 

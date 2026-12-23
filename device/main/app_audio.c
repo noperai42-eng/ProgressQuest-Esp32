@@ -394,6 +394,78 @@ static const BgmStep k_bgm_tiltpong[] = {
     {N_D3, N_FS5, BGM_PM|BGM_SNARE},{N_G3, N_G5,  BGM_PM|BGM_HAT},
 };
 
+/* 11. Runen-Schmiede: Schwerer Schmiede-Rhythmus in E-Moll (16 Steps) */
+static const BgmStep k_bgm_forge[] = {
+    {N_E3, 0,     BGM_PM|BGM_KICK},   {N_E3, 0,     BGM_PM|BGM_HAT},
+    {N_B3, N_E4,  BGM_HOLD|BGM_SNARE},{0,    0,     BGM_PM|BGM_HAT},
+    {N_E3, N_G4,  BGM_PM|BGM_KICK},   {N_E3, 0,     BGM_PM|BGM_HAT},
+    {N_G3, N_FS4, BGM_HOLD|BGM_SNARE},{N_FS3,N_E4,  BGM_PM|BGM_HAT},
+    {N_C3, N_C5,  BGM_PM|BGM_KICK},   {N_C3, 0,     BGM_PM|BGM_HAT},
+    {N_D3, N_B4,  BGM_HOLD|BGM_SNARE},{0,    N_A4,  BGM_PM|BGM_HAT},
+    {N_E3, N_G4,  BGM_PM|BGM_KICK},   {N_B3, N_FS4, BGM_PM|BGM_KICK},
+    {N_E3, N_E4,  BGM_HOLD|BGM_SNARE},{0,    0,     BGM_PM|BGM_HAT},
+};
+
+/* 12. Alchemie-Kessel: Blubbernder Arkan-Walzer in D-Moll (16 Steps) */
+static const BgmStep k_bgm_alchemy[] = {
+    {N_D3, N_A4,  BGM_HOLD},          {0,    N_F5,  BGM_PM|BGM_HAT},
+    {0,    N_D5,  BGM_PM},            {N_F3, N_C5,  BGM_HOLD|BGM_HAT},
+    {0,    N_A4,  BGM_PM},            {N_A3, N_E5,  BGM_HOLD|BGM_HAT},
+    {N_G3, N_D5,  BGM_HOLD},          {0,    N_AS4, BGM_PM|BGM_HAT},
+    {0,    N_G5,  BGM_PM},            {N_F3, N_F5,  BGM_HOLD|BGM_HAT},
+    {N_E3, N_CS5, BGM_HOLD},          {0,    N_E5,  BGM_PM|BGM_HAT},
+    {N_D3, N_D5,  BGM_HOLD|BGM_KICK}, {0,    N_A5,  BGM_PM},
+    {0,    N_F5,  BGM_HOLD},          {0,    0,     0},
+};
+
+/* 13. Karawanen-Haendler: Orientalisch-phrygische Handelsreise (16 Steps) */
+static const BgmStep k_bgm_caravan[] = {
+    {N_E3, N_E5,  BGM_PM|BGM_KICK},   {0,    N_F5,  BGM_PM|BGM_HAT},
+    {N_F3, N_GS5, BGM_HOLD|BGM_SNARE},{0,    N_F5,  BGM_PM|BGM_HAT},
+    {N_E3, N_E5,  BGM_PM|BGM_KICK},   {0,    N_D5,  BGM_PM|BGM_HAT},
+    {N_D3, N_C5,  BGM_HOLD|BGM_SNARE},{0,    N_B4,  BGM_PM|BGM_HAT},
+    {N_A3, N_C5,  BGM_PM|BGM_KICK},   {0,    N_D5,  BGM_PM|BGM_HAT},
+    {N_E3, N_E5,  BGM_HOLD|BGM_SNARE},{0,    N_F5,  BGM_PM|BGM_HAT},
+    {N_F3, N_E5,  BGM_PM|BGM_KICK},   {N_D3, N_D5,  BGM_PM|BGM_HAT},
+    {N_E3, N_E5,  BGM_HOLD|BGM_SNARE},{0,    0,     BGM_PM|BGM_HAT},
+};
+
+/* 14. Tavernen-Wirt: Froehlicher Wirtshaus-Tanz in G-Dur (16 Steps) */
+static const BgmStep k_bgm_tavern[] = {
+    {N_G3, N_G4,  BGM_PM|BGM_KICK},   {0,    N_B4,  BGM_PM|BGM_HAT},
+    {N_D3, N_D5,  BGM_PM|BGM_SNARE},  {0,    N_G5,  BGM_PM|BGM_HAT},
+    {N_C3, N_E5,  BGM_PM|BGM_KICK},   {0,    N_C5,  BGM_PM|BGM_HAT},
+    {N_G3, N_D5,  BGM_HOLD|BGM_SNARE},{0,    N_B4,  BGM_PM|BGM_HAT},
+    {N_D3, N_C5,  BGM_PM|BGM_KICK},   {0,    N_A4,  BGM_PM|BGM_HAT},
+    {N_G3, N_B4,  BGM_PM|BGM_SNARE},  {0,    N_D5,  BGM_PM|BGM_HAT},
+    {N_C3, N_E5,  BGM_PM|BGM_KICK},   {N_D3, N_D5,  BGM_PM|BGM_HAT},
+    {N_G3, N_G4,  BGM_HOLD|BGM_SNARE},{0,    0,     BGM_PM|BGM_HAT},
+};
+
+/* 15. Bogen-Turnier: Ruhige Waldlaeufer-Harfe in A-Moll (16 Steps) */
+static const BgmStep k_bgm_archery[] = {
+    {N_A3, N_E5,  BGM_HOLD},          {0,    N_A5,  BGM_PM|BGM_HAT},
+    {0,    N_G5,  BGM_PM},            {N_G3, N_E5,  BGM_HOLD|BGM_HAT},
+    {0,    N_D5,  BGM_PM},            {N_F3, N_C5,  BGM_HOLD|BGM_HAT},
+    {0,    N_F5,  BGM_PM},            {N_E3, N_E5,  BGM_HOLD|BGM_HAT},
+    {N_A3, N_C5,  BGM_HOLD},          {0,    N_D5,  BGM_PM|BGM_HAT},
+    {N_G3, N_E5,  BGM_HOLD},          {0,    N_G5,  BGM_PM|BGM_HAT},
+    {N_F3, N_A5,  BGM_HOLD},          {N_E3, N_GS5, BGM_HOLD},
+    {N_A3, N_A5,  BGM_HOLD},          {0,    0,     0},
+};
+
+/* 16. Katakomben-Flucht: Schneller Action-Synth in F-Moll (16 Steps) */
+static const BgmStep k_bgm_dodger[] = {
+    {N_F3, N_F5,  BGM_PM|BGM_KICK},   {N_F3, N_GS5, BGM_PM|BGM_HAT},
+    {N_F3, N_C6,  BGM_PM|BGM_SNARE},  {N_F3, N_GS5, BGM_PM|BGM_HAT},
+    {N_DS3,N_DS5, BGM_PM|BGM_KICK},   {N_DS3,N_G5,  BGM_PM|BGM_HAT},
+    {N_DS3,N_AS5, BGM_PM|BGM_SNARE},  {N_DS3,N_G5,  BGM_PM|BGM_HAT},
+    {N_C3, N_E5,  BGM_PM|BGM_KICK},   {N_C3, N_G5,  BGM_PM|BGM_HAT},
+    {N_C3, N_AS5, BGM_PM|BGM_SNARE},  {N_C3, N_G5,  BGM_PM|BGM_HAT},
+    {N_F3, N_F5,  BGM_PM|BGM_KICK},   {N_DS3,N_DS5, BGM_PM|BGM_KICK},
+    {N_C3, N_C5,  BGM_PM|BGM_SNARE},  {N_F3, N_F5,  BGM_PM|BGM_HAT},
+};
+
 typedef struct {
     const BgmStep *steps;
     int len;
@@ -412,6 +484,12 @@ static const BgmTrackDef k_bgm_tracks[APP_BGM_COUNT] = {
     {k_bgm_duel,     (int)(sizeof(k_bgm_duel) / sizeof(k_bgm_duel[0])),         165},
     {k_bgm_goblins,  (int)(sizeof(k_bgm_goblins) / sizeof(k_bgm_goblins[0])),   175},
     {k_bgm_tiltpong, (int)(sizeof(k_bgm_tiltpong) / sizeof(k_bgm_tiltpong[0])), 160},
+    {k_bgm_forge,    (int)(sizeof(k_bgm_forge) / sizeof(k_bgm_forge[0])),       215},
+    {k_bgm_alchemy,  (int)(sizeof(k_bgm_alchemy) / sizeof(k_bgm_alchemy[0])),   230},
+    {k_bgm_caravan,  (int)(sizeof(k_bgm_caravan) / sizeof(k_bgm_caravan[0])),   200},
+    {k_bgm_tavern,   (int)(sizeof(k_bgm_tavern) / sizeof(k_bgm_tavern[0])),     185},
+    {k_bgm_archery,  (int)(sizeof(k_bgm_archery) / sizeof(k_bgm_archery[0])),   240},
+    {k_bgm_dodger,   (int)(sizeof(k_bgm_dodger) / sizeof(k_bgm_dodger[0])),     145},
 };
 
 static float s_bgm_g1_ph = 0.0f;
@@ -643,6 +721,25 @@ static void load_sfx_into_voice(SfxVoice *v, AppSfx sfx) {
     case APP_SFX_GOBLIN_SAVE:
         sfx_add(v, 783.99f, 783.99f, 55, 0.38f, WAVE_BELL, 3.4f);
         sfx_add(v, 1174.66f, 1174.66f, 120, 0.44f, WAVE_BELL, 3.2f);
+        break;
+
+    case APP_SFX_ANVIL:
+        sfx_add(v, 1480.0f, 1320.0f, 95, 0.48f, WAVE_BELL, 3.8f);
+        sfx_add(v, 2220.0f, 1980.0f, 120, 0.32f, WAVE_BELL, 4.2f);
+        break;
+
+    case APP_SFX_BUBBLE:
+        sfx_add(v, 360.0f, 780.0f, 45, 0.30f, WAVE_SINE, 4.0f);
+        break;
+
+    case APP_SFX_BOW_SHOT:
+        sfx_add(v, 520.0f, 180.0f, 60, 0.42f, WAVE_NOISE, 5.2f);
+        sfx_add(v, 280.0f, 140.0f, 40, 0.28f, WAVE_TRI, 5.5f);
+        break;
+
+    case APP_SFX_ARROW_HIT:
+        sfx_add(v, 340.0f, 120.0f, 38, 0.46f, WAVE_NOISE, 6.2f);
+        sfx_add(v, 220.0f, 110.0f, 28, 0.34f, WAVE_TRI, 6.5f);
         break;
 
     default:

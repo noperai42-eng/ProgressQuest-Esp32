@@ -40,11 +40,11 @@ static const char *NVS_NS = "pocket_maze";
 
 #define IMU_DEADZONE_G      0.025f
 #define IMU_MAX_TILT_G      0.70f
-#define ACCEL_GAIN          1850.0f /* px/s^2 pro g */
-#define VEL_DAMPING         2.7f    /* sanfte Rollreibung */
-#define MAX_SPEED           345.0f  /* px/s */
+#define ACCEL_GAIN          2650.0f /* px/s^2 pro g */
+#define VEL_DAMPING         2.4f    /* sanfte Rollreibung */
+#define MAX_SPEED           470.0f  /* px/s */
 #define RESTITUTION         0.42f
-#define SUB_STEPS           3
+#define SUB_STEPS           4
 
 #define BUMP_MIN_SPEED      55.0f
 #define BUMP_COOLDOWN_MS    120u
@@ -1601,7 +1601,7 @@ const AppDesc k_maze_app = {
     .title_de = "Katakomben-Labyrinth",
     .title_en = "Catacomb Maze",
     .subtitle_de = "Neigungs-Labyrinth",
-    .subtitle_en = "IMU Tilt Maze",
+    .subtitle_en = "Catacomb Tilt Maze",
     .accent = 0,
     .init = maze_app_init,
     .enter = maze_app_enter,

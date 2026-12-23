@@ -10,7 +10,13 @@
 #include "dungeon_app.h"
 #include "esp_log.h"
 #include "highscores.h"
+#include "alchemy_app.h"
+#include "archery_app.h"
+#include "caravan_app.h"
+#include "dodger_app.h"
+#include "forge_app.h"
 #include "insult_duel_app.h"
+#include "tavern_app.h"
 #include "kaiser_app.h"
 #include "lemmings_app.h"
 #include "lockpick_app.h"
@@ -39,6 +45,12 @@ static const AppDesc *const k_apps[] = {
     &k_insult_duel_app,
     &k_lemmings_app,
     &k_tilt_pong_app,
+    &k_forge_app,
+    &k_alchemy_app,
+    &k_caravan_app,
+    &k_tavern_app,
+    &k_archery_app,
+    &k_dodger_app,
 };
 
 #define APP_COUNT ((int)(sizeof(k_apps) / sizeof(k_apps[0])))
@@ -54,6 +66,12 @@ static const AppBgmTrack k_app_bgm[APP_COUNT] = {
     APP_BGM_DUEL,
     APP_BGM_GOBLINS,
     APP_BGM_TILTPONG,
+    APP_BGM_FORGE,
+    APP_BGM_ALCHEMY,
+    APP_BGM_CARAVAN,
+    APP_BGM_TAVERN,
+    APP_BGM_ARCHERY,
+    APP_BGM_DODGER,
 };
 
 static const char *const k_app_nvs[APP_COUNT] = {
@@ -67,6 +85,12 @@ static const char *const k_app_nvs[APP_COUNT] = {
     "pocket_duel",   /* insult_duel */
     "pocket_goblin", /* lemmings */
     "pocket_tpong",  /* tilt_pong (Schild-Duell) */
+    "pocket_forge",  /* forge */
+    "pocket_alch",   /* alchemy */
+    "pocket_carav",  /* caravan */
+    "pocket_tavern", /* tavern */
+    "pocket_arch",   /* archery */
+    "pocket_dodge",  /* dodger */
 };
 
 static int app_has_nvs_data(int idx) {
@@ -575,19 +599,22 @@ static void render_launcher(void) {
         position_carousel_cards();
 
         /* Seiten-Indikator-Punkte neu positionieren und faerben */
-        int step_dot = (APP_COUNT > 9) ? 14 : ((APP_COUNT > 7) ? 16 : 18);
-        int total_w = (APP_COUNT - 1) * step_dot + 18;
-        int start_x = -total_w / 2 + 9;
+        int step_dot = (APP_COUNT > 12) ? 12 : ((APP_COUNT > 9) ? 14 : ((APP_COUNT > 7) ? 16 : 18));
+        int act_w = (APP_COUNT > 12) ? 14 : 18;
+        int act_h = (APP_COUNT > 12) ? 7 : 8;
+        int inact_sz = (APP_COUNT > 12) ? 6 : 8;
+        int total_w = (APP_COUNT - 1) * step_dot + act_w;
+        int start_x = -total_w / 2 + act_w / 2;
         for (int i = 0; i < APP_COUNT; i++) {
             int active = (i == s_cur_app);
             if (active) {
-                lv_obj_set_size(s_dots[i], 18, 8);
+                lv_obj_set_size(s_dots[i], act_w, act_h);
                 lv_obj_set_style_bg_color(s_dots[i],
                                           armed ? lv_color_make(255, 218, 108)
                                                 : lv_color_make(224, 186, 104),
                                           0);
             } else {
-                lv_obj_set_size(s_dots[i], 8, 8);
+                lv_obj_set_size(s_dots[i], inact_sz, inact_sz);
                 lv_obj_set_style_bg_color(s_dots[i], lv_color_make(92, 80, 68), 0);
             }
             lv_obj_align(s_dots[i], LV_ALIGN_TOP_MID, start_x + i * step_dot, 276);

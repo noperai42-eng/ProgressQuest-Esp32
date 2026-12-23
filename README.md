@@ -12,18 +12,24 @@ Du kannst die fertige Firmware ohne ESP-IDF direkt per USB-C im Browser installi
 
 Die statischen Seiten-Dateien sowie die gemergte ESP32-S3-Firmware (`pocket-d20-merged.bin`, **v1.0.0**) liegen im Ordner [`docs/`](docs/) (`docs/index.html`, `docs/manifest.json`, `docs/firmware/pocket-d20-merged.bin`).
 
-Die Firmware startet in ein erweiterbares **Swipe-Karussell (`POCKET D20`)** mit globaler **DE / EN Sprachumschaltung**, **synthetischer Audio-Engine inkl. 11 eigener Hintergrundmelodien, Musik-Toggle & Lautstärkeregelung** (über den eingebauten ES8311-Lautsprecher), **AXP2101-Akku-Anzeige**, **echtem ESP32-S3 Light Sleep (3 Min., reines Touch-Wakeup)**, **Spielstände-Reset** und **10 vollwertigen Apps**:
+Die Firmware startet in ein erweiterbares **Swipe-Karussell (`POCKET D20`)** mit globaler **DE / EN Sprachumschaltung**, **synthetischer Audio-Engine inkl. 17 eigener Hintergrundmelodien, Musik-Toggle & Lautstärkeregelung** (über den eingebauten ES8311-Lautsprecher), **AXP2101-Akku-Anzeige**, **echtem ESP32-S3 Light Sleep (3 Min., reines Touch-Wakeup)**, **kontextabhängigem Spielstände-Reset** und **16 vollwertigen Apps**:
 
 1. **Dungeon D20** – Rundenbasierter D&D-W20-Dungeon-Crawler
 2. **Würfel-Beutel / Dice Bag** – Polyedrischer Tabletop-Würfler (W4 bis W100) mit Animation, Highlights und Verlauf
-3. **Magic 8-Ball** – Schüttel-Orakel über den eingebauten QMI8658-Sensor mit 156 zweisprachigen Antworten
-4. **Katakomben-Labyrinth / Catacomb Maze** – RPG-Neigungs-Labyrinth (6 Level) über den QMI8658-Sensor mit Münzen, Fallen, Tränken & Bestzeit
-5. **Schlossknacker / Lockpick Ring** – Konzentrisches Schatztruhen-Timing-Minigame mit 3–5 Pins, Zeitbonus & Top-5-Rangliste
+3. **Magic 8-Ball** – Schüttel-Orakel über den Bewegungssensor mit 156 zweisprachigen Antworten
+4. **Katakomben-Labyrinth / Catacomb Maze** – RPG-Neigungs-Labyrinth (6 Level) mit Münzen, Fallen, Tränken & Bestzeit
+5. **Schlossknacker / Lockpick Ring** – 25-stufiges Schatztruhen-Timing-Minigame mit 3–5 Pins, voller Touch-Breite, Zeitbonus & Top-5-Rangliste
 6. **Pocket Kaiser** – Rundenbasierte Reichsverwaltung mit 1-%-Steuern, Alterung & Sterblichkeit ab 21 & Top-5-Rangliste
 7. **Tavernen-Puck / Tavern Puck** – Runen-Airhockey auf dem Holztisch mit Finger-Offset & fairer KI
 8. **Schwert-Spott / Sword Quip** – Beleidigungs-Schwertduell gegen 3 Tavernen-Gegner mit 12 DE/EN-Spruchpaaren
 9. **Mini-Goblins / Mini Goblins** – 1-Bildschirm-Puzzle mit 3 Leveln (*Brücke, Graben, Stopper, Schirm*)
-10. **Schild-Duell / Shield Duel** – RPG-Ping-Pong über den QMI8658-Neigungssensor inkl. Zero-Kalibrierung
+10. **Schild-Duell / Shield Duel** – Ritter-Schildkampf per Neigung inkl. Zero-Kalibrierung
+11. **Runen-Schmiede / Rune Forge** – Amboss-Timing-Spiel (6 Schläge, Tippen oder Hammerschlag per Bewegung) & Top-5-Rangliste
+12. **Alchemie-Kessel / Alchemy Cauldron** – Tränke durch Kippen exakt abmessen (Explosionsgefahr!) & Top-5-Rangliste
+13. **Karawanen-Händler / Trade Caravan** – 20 Tage Mittelalter-Handel in 5 Städten mit Zufallsereignissen & Top-5-Rangliste
+14. **Tavernen-Wirt / Tavern Keeper** – 15 Nächte Gasthaus-Verwaltung (Met, Essen, Preise, Barden, Schlägereien) & Top-5-Rangliste
+15. **Bogen-Turnier / Archery Duel** – Runde Zielscheibe mit Fadenkreuz & Wind-Ausgleich (5 Pfeile) & Top-5-Rangliste
+16. **Katakomben-Flucht / Rune Dodger** – Action-Arena mit Feuerbällen, Münzen & Überlebens-Highscore
 
 ---
 
@@ -87,8 +93,8 @@ Adaptiert vom Projekt **Magic 8 Ball** (Original: *Razvan Costache*, Referenz-Re
 - **IMU-Ping-Pong**: RPG-Pong mit Steuerung über den **QMI8658-Neigungssensor** (inkl. `Null`/`Zero`-Kalibrierung), fairer KI, erstem Team auf 5 Tore und NVS-Siegesserie (`pocket_tpong`).
 
 ### Synthetisches Audio- & Musik-System (`app_audio.h/.c`)
-- Nutzt den eingebauten **ES8311 DAC** und **NS4150B-Verstärker** über `bsp_audio_codec_speaker_init()` (I2S1, 22050 Hz, 16-bit Mono) in einem eigenen, auf **Core 1** gepinnten FreeRTOS-Task (`app_sfx`, Priorität 6).
-- **26 Soundeffekte** (inkl. Klick-Overlay-Mixing ohne Musik-Aussetzer beim Swipen) und **11 eigene, lizenzfreie Chiptune-/Synth-Loops** — Heavy-Metal/Dungeon-Synth im Hauptmenü sowie ein individueller Loop pro Spiel (abschaltbar per separatem **Musik-Toggle** im Launcher, ~28 % Pegel beim Dimmen, aus im Light Sleep).
+- Nutzt den eingebauten **ES8311 DAC** und **NS4150B-Verstärker** über `bsp_audio_codec_speaker_init()` (I2S1, 22050 Hz, 16-bit Mono) in einem eigenen, auf **Core 1** gepinnten FreeRTOS-Task (`app_sfx`, Priorität 6) mit **Echtzeit-Software-Mixing** (BGM + 2 parallele SFX-Stimmen).
+- **30 Soundeffekte** und **17 eigene, lizenzfreie Chiptune-/Synth-Loops** — Heavy-Metal/Dungeon-Synth im Hauptmenü sowie ein individueller Loop pro Spiel (abschaltbar per separatem **Musik-Toggle** im Launcher, ~28 % Pegel beim Dimmen, aus im Light Sleep).
 
 ---
 
