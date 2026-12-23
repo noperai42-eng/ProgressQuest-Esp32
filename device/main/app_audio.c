@@ -418,31 +418,7 @@ static const BgmStep k_bgm_alchemy[] = {
     {0,    N_F5,  BGM_HOLD},          {0,    0,     0},
 };
 
-/* 13. Karawanen-Haendler: Orientalisch-phrygische Handelsreise (16 Steps) */
-static const BgmStep k_bgm_caravan[] = {
-    {N_E3, N_E5,  BGM_PM|BGM_KICK},   {0,    N_F5,  BGM_PM|BGM_HAT},
-    {N_F3, N_GS5, BGM_HOLD|BGM_SNARE},{0,    N_F5,  BGM_PM|BGM_HAT},
-    {N_E3, N_E5,  BGM_PM|BGM_KICK},   {0,    N_D5,  BGM_PM|BGM_HAT},
-    {N_D3, N_C5,  BGM_HOLD|BGM_SNARE},{0,    N_B4,  BGM_PM|BGM_HAT},
-    {N_A3, N_C5,  BGM_PM|BGM_KICK},   {0,    N_D5,  BGM_PM|BGM_HAT},
-    {N_E3, N_E5,  BGM_HOLD|BGM_SNARE},{0,    N_F5,  BGM_PM|BGM_HAT},
-    {N_F3, N_E5,  BGM_PM|BGM_KICK},   {N_D3, N_D5,  BGM_PM|BGM_HAT},
-    {N_E3, N_E5,  BGM_HOLD|BGM_SNARE},{0,    0,     BGM_PM|BGM_HAT},
-};
-
-/* 14. Tavernen-Wirt: Froehlicher Wirtshaus-Tanz in G-Dur (16 Steps) */
-static const BgmStep k_bgm_tavern[] = {
-    {N_G3, N_G4,  BGM_PM|BGM_KICK},   {0,    N_B4,  BGM_PM|BGM_HAT},
-    {N_D3, N_D5,  BGM_PM|BGM_SNARE},  {0,    N_G5,  BGM_PM|BGM_HAT},
-    {N_C3, N_E5,  BGM_PM|BGM_KICK},   {0,    N_C5,  BGM_PM|BGM_HAT},
-    {N_G3, N_D5,  BGM_HOLD|BGM_SNARE},{0,    N_B4,  BGM_PM|BGM_HAT},
-    {N_D3, N_C5,  BGM_PM|BGM_KICK},   {0,    N_A4,  BGM_PM|BGM_HAT},
-    {N_G3, N_B4,  BGM_PM|BGM_SNARE},  {0,    N_D5,  BGM_PM|BGM_HAT},
-    {N_C3, N_E5,  BGM_PM|BGM_KICK},   {N_D3, N_D5,  BGM_PM|BGM_HAT},
-    {N_G3, N_G4,  BGM_HOLD|BGM_SNARE},{0,    0,     BGM_PM|BGM_HAT},
-};
-
-/* 15. Bogen-Turnier: Ruhige Waldlaeufer-Harfe in A-Moll (16 Steps) */
+/* 13. Bogen-Turnier: Ruhige Waldlaeufer-Harfe in A-Moll (16 Steps) */
 static const BgmStep k_bgm_archery[] = {
     {N_A3, N_E5,  BGM_HOLD},          {0,    N_A5,  BGM_PM|BGM_HAT},
     {0,    N_G5,  BGM_PM},            {N_G3, N_E5,  BGM_HOLD|BGM_HAT},
@@ -454,7 +430,7 @@ static const BgmStep k_bgm_archery[] = {
     {N_A3, N_A5,  BGM_HOLD},          {0,    0,     0},
 };
 
-/* 16. Katakomben-Flucht: Schneller Action-Synth in F-Moll (16 Steps) */
+/* 14. Katakomben-Flucht: Schneller Action-Synth in F-Moll (16 Steps) */
 static const BgmStep k_bgm_dodger[] = {
     {N_F3, N_F5,  BGM_PM|BGM_KICK},   {N_F3, N_GS5, BGM_PM|BGM_HAT},
     {N_F3, N_C6,  BGM_PM|BGM_SNARE},  {N_F3, N_GS5, BGM_PM|BGM_HAT},
@@ -486,8 +462,6 @@ static const BgmTrackDef k_bgm_tracks[APP_BGM_COUNT] = {
     {k_bgm_tiltpong, (int)(sizeof(k_bgm_tiltpong) / sizeof(k_bgm_tiltpong[0])), 160},
     {k_bgm_forge,    (int)(sizeof(k_bgm_forge) / sizeof(k_bgm_forge[0])),       215},
     {k_bgm_alchemy,  (int)(sizeof(k_bgm_alchemy) / sizeof(k_bgm_alchemy[0])),   230},
-    {k_bgm_caravan,  (int)(sizeof(k_bgm_caravan) / sizeof(k_bgm_caravan[0])),   200},
-    {k_bgm_tavern,   (int)(sizeof(k_bgm_tavern) / sizeof(k_bgm_tavern[0])),     185},
     {k_bgm_archery,  (int)(sizeof(k_bgm_archery) / sizeof(k_bgm_archery[0])),   240},
     {k_bgm_dodger,   (int)(sizeof(k_bgm_dodger) / sizeof(k_bgm_dodger[0])),     145},
 };

@@ -12,7 +12,7 @@ You can install the ready-to-run firmware over USB-C directly from your browser 
 
 The static page files and the merged ESP32-S3 firmware (`pocket-d20-merged.bin`, **v1.0.0**) live in [`docs/`](docs/) (`docs/index.html`, `docs/manifest.json`, `docs/firmware/pocket-d20-merged.bin`).
 
-The firmware boots into an extensible **swipe carousel (`POCKET D20`)** with global **DE / EN language switching**, **synthesized audio with 17 original background music loops, music toggle & volume control** (via the built-in ES8311 speaker), an **AXP2101 battery indicator**, **real ESP32-S3 light sleep (3 min, touch-only wake)**, **contextual save reset**, and **16 full apps**:
+The firmware boots into an extensible **swipe carousel (`POCKET D20`)** with global **DE / EN language switching**, **synthesized audio with 15 original background music loops, music toggle & volume control** (via the built-in ES8311 speaker), an **AXP2101 battery indicator**, **real ESP32-S3 light sleep (3 min, touch-only wake)**, **contextual save reset**, and **14 full apps**:
 
 1. **Dungeon D20** – Turn-based D&D d20 dungeon crawler
 2. **Dice Bag / Würfel-Beutel** – Polyhedral tabletop dice roller (d4 to d100) with animation, highlights, and history
@@ -24,12 +24,10 @@ The firmware boots into an extensible **swipe carousel (`POCKET D20`)** with glo
 8. **Sword Quip / Schwert-Spott** – Insult sword duel against 3 tavern rivals with 12 original DE/EN comeback pairs
 9. **Mini Goblins / Mini-Goblins** – Single-screen puzzle with 3 levels (*Bridge, Dig, Stop, Glider*)
 10. **Shield Duel / Schild-Duell** – Knight shield duel controlled by tilt with zero calibration
-11. **Rune Forge / Runen-Schmiede** – Anvil timing game (6 strikes by tap or hammer shake) with Top-5 leaderboard
-12. **Alchemy Cauldron / Alchemie-Kessel** – Tilt to pour exact potion recipes (watch for explosions!) with Top-5 leaderboard
-13. **Trade Caravan / Karawanen-Händler** – 20-day medieval trading across 5 cities with road events & Top-5 leaderboard
-14. **Tavern Keeper / Tavernen-Wirt** – 15-night inn sim (mead, food, prices, bards, brawls) with Top-5 leaderboard
-15. **Archery Duel / Bogen-Turnier** – Round target with tilt crosshair & wind compensation (5 arrows) & Top-5 leaderboard
-16. **Rune Dodger / Katakomben-Flucht** – Circular fireball survival arena with coins & Top-5 leaderboard
+11. **Rune Forge / Runen-Schmiede** – 15-level anvil timing game (Iron Dagger to Mythic Runeblade) with Top-5 leaderboard
+12. **Alchemy Cauldron / Alchemie-Kessel** – Tilt to pour exact potion recipes (tap to switch vial, watch for explosions!) with Top-5 leaderboard
+13. **Archery Duel / Bogen-Turnier** – Round target with tilt crosshair & wind compensation (5 arrows) & Top-5 leaderboard
+14. **Rune Dodger / Katakomben-Flucht** – Circular fireball survival arena with coins & Top-5 leaderboard
 
 ---
 
@@ -94,7 +92,7 @@ Adapted from **Magic 8 Ball** (original: *Razvan Costache*, reference repo [`Sto
 
 ### Synthesized Audio & Music System (`app_audio.h/.c`)
 - Uses the built-in **ES8311 DAC** and **NS4150B amplifier** via `bsp_audio_codec_speaker_init()` (I2S1, 22050 Hz, 16-bit mono) in a dedicated FreeRTOS task (`app_sfx`, priority 6) pinned to **Core 1** with **real-time software mixing** (BGM + 2 parallel SFX voices).
-- **30 sound effects** and **17 original, royalty-free chiptune/synth loops** — heavy-metal/dungeon-synth in the launcher plus a distinct loop per game (toggleable independently via **`Music: ON/OFF`**, ~28% ducking when dimmed, muted during light sleep).
+- **30 sound effects** and **15 original, royalty-free chiptune/synth loops** — heavy-metal/dungeon-synth in the launcher plus a distinct loop per game (toggleable independently via **`Music: ON/OFF`**, ~28% ducking when dimmed, muted during light sleep).
 
 ---
 

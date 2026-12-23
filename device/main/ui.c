@@ -12,11 +12,9 @@
 #include "highscores.h"
 #include "alchemy_app.h"
 #include "archery_app.h"
-#include "caravan_app.h"
 #include "dodger_app.h"
 #include "forge_app.h"
 #include "insult_duel_app.h"
-#include "tavern_app.h"
 #include "kaiser_app.h"
 #include "lemmings_app.h"
 #include "lockpick_app.h"
@@ -47,8 +45,6 @@ static const AppDesc *const k_apps[] = {
     &k_tilt_pong_app,
     &k_forge_app,
     &k_alchemy_app,
-    &k_caravan_app,
-    &k_tavern_app,
     &k_archery_app,
     &k_dodger_app,
 };
@@ -68,8 +64,6 @@ static const AppBgmTrack k_app_bgm[APP_COUNT] = {
     APP_BGM_TILTPONG,
     APP_BGM_FORGE,
     APP_BGM_ALCHEMY,
-    APP_BGM_CARAVAN,
-    APP_BGM_TAVERN,
     APP_BGM_ARCHERY,
     APP_BGM_DODGER,
 };
@@ -87,8 +81,6 @@ static const char *const k_app_nvs[APP_COUNT] = {
     "pocket_tpong",  /* tilt_pong (Schild-Duell) */
     "pocket_forge",  /* forge */
     "pocket_alch",   /* alchemy */
-    "pocket_carav",  /* caravan */
-    "pocket_tavern", /* tavern */
     "pocket_arch",   /* archery */
     "pocket_dodge",  /* dodger */
 };

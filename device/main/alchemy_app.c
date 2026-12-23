@@ -16,10 +16,11 @@
 static const char *TAG = "alchemy";
 static const char *NVS_NS = "pocket_alch";
 
-#define ALCH_ROUNDS   5
-#define ALCH_VIALS    3
-#define VIAL_H        166
-#define VIAL_W        50
+#define ALCH_ROUNDS       5
+#define ALCH_VIALS        3
+#define ALCH_BOOM_MARGIN  4.2f
+#define VIAL_H            166
+#define VIAL_W            50
 
 typedef enum {
     ALCH_ST_PLAY = 0,
@@ -58,6 +59,7 @@ static lv_obj_t *s_overlay_box;
 static lv_obj_t *s_overlay_title;
 static lv_obj_t *s_overlay_body;
 
+static lv_obj_t *s_tap_next_btn;
 static lv_obj_t *s_sel_btn[ALCH_VIALS];
 static lv_obj_t *s_zero_btn;
 static lv_obj_t *s_brew_btn;
@@ -105,6 +107,7 @@ static void calibrate_zero(void) {
 static void show_overlay(int show, const char *title, const char *body, const char *btn, int accent) {
     app_set_hidden(s_overlay_box, !show);
     app_set_hidden(s_overlay_btn, !show);
+    app_set_hidden(s_tap_next_btn, show);
     for (int i = 0; i < ALCH_VIALS; i++) app_set_hidden(s_sel_btn[i], show);
     app_set_hidden(s_zero_btn, show);
     app_set_hidden(s_brew_btn, show);
@@ -123,7 +126,7 @@ static void render_all(void) {
     snprintf(buf, sizeof(buf), app_tr("Trank %d/%d | %lu P", "Brew %d/%d | %lu pts"),
              s_round, ALCH_ROUNDS, (unsigned long)s_score);
     lv_label_set_text(s_hud_lab, buf);
-    lv_label_set_text(s_hint_lab, app_tr("Kippen zum Giessen!", "Tilt to pour!"));
+    lv_label_set_text(s_hint_lab, app_tr("Kippen: Giessen | Tippen: Zutat", "Tilt: Pour | Tap: Next Vial"));
 
     static const char *const k_de[ALCH_VIALS] = {"Rubin", "Smaragd", "Saphir"};
     static const char *const k_en[ALCH_VIALS] = {"Ruby", "Emerald", "Sapphire"};
@@ -140,7 +143,7 @@ static void render_all(void) {
         lv_obj_set_height(s_vial_band[i], band_h);
         lv_obj_align(s_vial_band[i], LV_ALIGN_BOTTOM_MID, 0, band_y);
 
-        float boom_lvl = clampf(s_target[i] + s_tol + 6.0f, 0.0f, 98.0f);
+        float boom_lvl = clampf(s_target[i] + s_tol + ALCH_BOOM_MARGIN, 0.0f, 98.0f);
         int boom_y = -(int)lroundf((boom_lvl * (float)(VIAL_H - 6)) / 100.0f) - 2;
         lv_obj_align(s_vial_boom[i], LV_ALIGN_BOTTOM_MID, 0, boom_y);
 
@@ -164,7 +167,7 @@ static void render_all(void) {
 static void start_round(int r) {
     s_round = r;
     s_sel = 0;
-    s_tol = clampf(10.0f - (float)(r - 1) * 1.1f, 5.2f, 10.0f);
+    s_tol = clampf(8.2f - (float)(r - 1) * 1.05f, 3.8f, 8.2f);
     for (int i = 0; i < ALCH_VIALS; i++) {
         s_fill[i] = 0.0f;
         s_target[i] = 28.0f + (float)(esp_random() % 48u);
@@ -215,8 +218,8 @@ static void finish_potion(int exploded) {
         }
         if (perfect == ALCH_VIALS) {
             pts += 80u;
-            if (s_round_ms < 18000u) {
-                pts += (18000u - s_round_ms) / 400u;
+            if (s_round_ms < 14000u) {
+                pts += (14000u - s_round_ms) / 300u;
             }
             title = app_tr("MEISTER-ELIXIER!", "MASTER ELIXIR!");
             app_audio_play(APP_SFX_LOCK_OPEN);
@@ -236,6 +239,7 @@ static void finish_potion(int exploded) {
             char sub[64];
             snprintf(sub, sizeof(sub), app_tr("Punkte: %lu", "Score: %lu"), (unsigned long)s_score);
             show_overlay(0, "", "", "", 0);
+            app_set_hidden(s_tap_next_btn, 1);
             for (int i = 0; i < ALCH_VIALS; i++) app_set_hidden(s_sel_btn[i], 1);
             app_set_hidden(s_zero_btn, 1);
             app_set_hidden(s_brew_btn, 1);
@@ -262,6 +266,7 @@ static void finish_potion(int exploded) {
     render_all();
     /* render_all doesn't hide buttons, keep overlay state intact */
     if (s_state != ALCH_ST_PLAY) {
+        app_set_hidden(s_tap_next_btn, 1);
         for (int i = 0; i < ALCH_VIALS; i++) app_set_hidden(s_sel_btn[i], 1);
         app_set_hidden(s_zero_btn, 1);
         app_set_hidden(s_brew_btn, 1);
@@ -291,16 +296,16 @@ static void on_timer(lv_timer_t *tm) {
             float tx = fabsf(ax - s_zero_x);
             float ty = fabsf(ay - s_zero_y);
             float tilt = (tx > ty) ? tx : ty;
-            if (tilt > 0.14f) {
+            if (tilt > 0.11f) {
                 app_host_notify_activity();
-                float rate = (tilt - 0.14f) * 85.0f;
-                if (rate > 58.0f) rate = 58.0f;
+                float rate = (tilt - 0.11f) * 125.0f;
+                if (rate > 88.0f) rate = 88.0f;
                 s_fill[s_sel] += rate * dt;
-                if ((now - s_bubble_ms) > 220u) {
+                if ((now - s_bubble_ms) > 170u) {
                     s_bubble_ms = now;
                     app_audio_play(APP_SFX_BUBBLE);
                 }
-                float boom_lvl = clampf(s_target[s_sel] + s_tol + 6.0f, 0.0f, 98.0f);
+                float boom_lvl = clampf(s_target[s_sel] + s_tol + ALCH_BOOM_MARGIN, 0.0f, 98.0f);
                 if (s_fill[s_sel] >= boom_lvl) {
                     s_fill[s_sel] = boom_lvl;
                     finish_potion(1);
@@ -310,6 +315,15 @@ static void on_timer(lv_timer_t *tm) {
             }
         }
     }
+}
+
+static void on_tap_next(lv_event_t *e) {
+    (void)e;
+    if (!s_active || s_state != ALCH_ST_PLAY) return;
+    app_host_notify_activity();
+    s_sel = (s_sel + 1) % ALCH_VIALS;
+    app_audio_play(APP_SFX_CLICK);
+    render_all();
 }
 
 static void on_sel_btn(lv_event_t *e) {
@@ -442,6 +456,16 @@ static void alchemy_init(const AppHostCtx *ctx) {
         app_set_hidden(s_sel_btn[i], 1);
     }
 
+    /* Unsichtbare Tipp-Flaeche ueber den Flaeschchen (y=50..274): wechselt zur naechsten Zutat */
+    s_tap_next_btn = lv_button_create(ctx->scr);
+    lv_obj_remove_style_all(s_tap_next_btn);
+    lv_obj_set_size(s_tap_next_btn, 466, 224);
+    lv_obj_align(s_tap_next_btn, LV_ALIGN_TOP_MID, 0, 50);
+    lv_obj_set_clickable(s_tap_next_btn, true);
+    lv_obj_set_scrollable(s_tap_next_btn, false);
+    lv_obj_add_event_cb(s_tap_next_btn, on_tap_next, LV_EVENT_PRESSED, NULL);
+    app_set_hidden(s_tap_next_btn, 1);
+
     s_zero_btn = app_make_btn(ctx->scr, "Null", on_zero_btn, NULL);
     lv_obj_set_size(s_zero_btn, 84, 36);
     lv_obj_align(s_zero_btn, LV_ALIGN_TOP_MID, -88, 330);
@@ -515,6 +539,7 @@ static void alchemy_leave(void) {
     hs_picker_close();
     if (s_tm) lv_timer_pause(s_tm);
     app_set_hidden(s_layer, 1);
+    app_set_hidden(s_tap_next_btn, 1);
     for (int i = 0; i < ALCH_VIALS; i++) app_set_hidden(s_sel_btn[i], 1);
     app_set_hidden(s_zero_btn, 1);
     app_set_hidden(s_brew_btn, 1);

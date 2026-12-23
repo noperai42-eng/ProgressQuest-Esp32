@@ -16,7 +16,8 @@
 static const char *TAG = "forge";
 static const char *NVS_NS = "pocket_forge";
 
-#define FORGE_STRIKES      6
+#define FORGE_MAX_LEVELS   15
+#define FORGE_MAX_LIVES    3
 #define FORGE_RING_D       306
 #define FORGE_ARC_W        12
 #define FORGE_CENTER_DY    8
@@ -25,25 +26,55 @@ static const char *NVS_NS = "pocket_forge";
 
 typedef enum {
     FORGE_ST_PLAY = 0,
-    FORGE_ST_DONE = 1,
-    FORGE_ST_TOP5 = 2
+    FORGE_ST_CLEAR = 1,
+    FORGE_ST_VICTORY = 2,
+    FORGE_ST_OVER = 3,
+    FORGE_ST_TOP5 = 4
 } ForgeState;
+
+typedef struct {
+    const char *de;
+    const char *en;
+    uint8_t strikes;
+} ForgeItemDef;
+
+static const ForgeItemDef k_forge_items[FORGE_MAX_LEVELS] = {
+    {"Eisen-Dolch",           "Iron Dagger",         4},
+    {"Kupfer-Messer",         "Copper Knife",        4},
+    {"Jagd-Speer",            "Hunting Spear",       4},
+    {"Stahl-Kurzschwert",     "Steel Shortsword",    5},
+    {"Krieger-Axt",           "Warrior Axe",         5},
+    {"Ritter-Langschwert",    "Knight Longsword",    5},
+    {"Morgenstern",           "Morningstar",         5},
+    {"Silber-Rapier",         "Silver Rapier",       6},
+    {"Kriegs-Hammer",         "War Hammer",          6},
+    {"Flammen-Hellebarde",    "Flame Halberd",       6},
+    {"Drachen-Speer",         "Dragon Lance",        7},
+    {"Runen-Streitaxt",       "Rune Battleaxe",      7},
+    {"Sonnen-Klinge",         "Sunblade",            7},
+    {"Sternen-Schwert",       "Starforged Sword",    8},
+    {"Mythische Runenklinge", "Mythic Runeblade",    8},
+};
 
 static int s_active = 0;
 static ForgeState s_state = FORGE_ST_PLAY;
+static int s_lvl = 1;           /* 1..FORGE_MAX_LEVELS */
 static int s_strike = 0;
+static int s_lives = FORGE_MAX_LIVES;
+static int s_hits_gold = 0;
+static uint32_t s_item_score = 0;
 static uint32_t s_score = 0;
 static uint32_t s_best_score = 0;
+static uint32_t s_best_lvl = 0;
 static uint32_t s_forged_cnt = 0;
-static int s_hits_gold = 0;
 static HsTable s_hs;
 static int s_hs_submitted = 0;
 
 static float s_angle_deg = 270.0f;
-static float s_speed_dps = 135.0f;
+static float s_speed_dps = 118.0f;
 static float s_dir = 1.0f;
 static float s_sweet_center = 90.0f;
-static float s_sweet_width = 58.0f;
+static float s_sweet_width = 62.0f;
 static float s_flash_s = 0.0f;
 static int s_flash_kind = 0;
 static float s_strike_elapsed_s = 0.0f;
@@ -52,13 +83,17 @@ static uint32_t s_last_shake_ms = 0;
 static int s_imu_ok = 0;
 
 static lv_obj_t *s_layer;
-static lv_obj_t *s_hud_lab;
+static lv_obj_t *s_hud_lvl_lab;
+static lv_obj_t *s_ember_dot[FORGE_MAX_LIVES];
+static lv_obj_t *s_hud_hit_lab;
+static lv_obj_t *s_hud_score_lab;
 static lv_obj_t *s_ring;
 static lv_obj_t *s_sweet_arc;
 static lv_obj_t *s_anvil_base;
 static lv_obj_t *s_anvil_top;
 static lv_obj_t *s_blade_obj;
 static lv_obj_t *s_blade_hilt;
+static lv_obj_t *s_item_lab;
 static lv_obj_t *s_grade_lab;
 static lv_obj_t *s_spark_wrap;
 static lv_obj_t *s_overlay_box;
@@ -86,22 +121,37 @@ static float angle_diff(float a, float b) {
     return (d > 180.0f) ? (360.0f - d) : d;
 }
 
-static const char *blade_grade(uint32_t sc) {
-    if (sc >= 1200u) return app_tr("Legendaer!", "Legendary!");
-    if (sc >= 980u)  return app_tr("Meisterwerk", "Masterwork");
-    if (sc >= 760u)  return app_tr("Runenstahl", "Runesteel");
-    if (sc >= 540u)  return app_tr("Stahl", "Steel");
-    if (sc >= 320u)  return app_tr("Eisen", "Iron");
+static const ForgeItemDef *cur_item(void) {
+    int idx = s_lvl - 1;
+    if (idx < 0) idx = 0;
+    if (idx >= FORGE_MAX_LEVELS) idx = FORGE_MAX_LEVELS - 1;
+    return &k_forge_items[idx];
+}
+
+static uint32_t item_max_score(int lvl, uint8_t strikes) {
+    return (uint32_t)strikes * (uint32_t)(120 + lvl * 15);
+}
+
+static const char *item_grade(uint32_t sc, uint32_t max_sc) {
+    if (max_sc == 0u) max_sc = 1u;
+    uint32_t pct = (sc * 100u) / max_sc;
+    if (pct >= 92u) return app_tr("Legendaer!", "Legendary!");
+    if (pct >= 78u) return app_tr("Meisterwerk", "Masterwork");
+    if (pct >= 62u) return app_tr("Runenstahl", "Runesteel");
+    if (pct >= 44u) return app_tr("Stahl", "Steel");
+    if (pct >= 26u) return app_tr("Eisen", "Iron");
     return app_tr("Rostig", "Rusty");
 }
 
 static void nvs_load(void) {
     s_best_score = 0;
+    s_best_lvl = 0;
     s_forged_cnt = 0;
     nvs_handle_t h = 0;
     if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
         uint32_t v = 0;
         if (nvs_get_u32(h, "best", &v) == ESP_OK) s_best_score = v;
+        if (nvs_get_u32(h, "best_lvl", &v) == ESP_OK) s_best_lvl = v;
         if (nvs_get_u32(h, "count", &v) == ESP_OK) s_forged_cnt = v;
         nvs_close(h);
     }
@@ -112,6 +162,7 @@ static void nvs_save(void) {
     nvs_handle_t h = 0;
     if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
         (void)nvs_set_u32(h, "best", s_best_score);
+        (void)nvs_set_u32(h, "best_lvl", s_best_lvl);
         (void)nvs_set_u32(h, "count", s_forged_cnt);
         (void)nvs_commit(h);
         nvs_close(h);
@@ -119,22 +170,43 @@ static void nvs_save(void) {
 }
 
 static void update_blade_visual(void) {
+    const ForgeItemDef *it = cur_item();
+    uint32_t max_sc = item_max_score(s_lvl, it->strikes);
+    uint32_t pct = (max_sc > 0u) ? ((s_item_score * 100u) / max_sc) : 0u;
     lv_color_t col;
-    if (s_score >= 1100u) col = lv_color_make(120, 236, 255);
-    else if (s_score >= 820u) col = lv_color_make(255, 224, 102);
-    else if (s_score >= 520u) col = lv_color_make(255, 148, 62);
-    else if (s_score >= 250u) col = lv_color_make(220, 96, 46);
+    if (pct >= 90u) col = lv_color_make(120, 236, 255);
+    else if (pct >= 72u) col = lv_color_make(255, 224, 102);
+    else if (pct >= 48u) col = lv_color_make(255, 148, 62);
+    else if (pct >= 24u) col = lv_color_make(220, 96, 46);
     else col = lv_color_make(128, 120, 128);
     lv_obj_set_style_bg_color(s_blade_obj, col, 0);
-    lv_label_set_text(s_grade_lab, blade_grade(s_score));
+    lv_label_set_text(s_item_lab, app_tr(it->de, it->en));
+    lv_label_set_text(s_grade_lab, item_grade(s_item_score, max_sc));
 }
 
 static void render_hud(void) {
-    char buf[48];
-    snprintf(buf, sizeof(buf), app_tr("Schlag %d/%d  |  %lu P", "Hit %d/%d  |  %lu pts"),
-             (s_strike < FORGE_STRIKES) ? (s_strike + 1) : FORGE_STRIKES,
-             FORGE_STRIKES, (unsigned long)s_score);
-    lv_label_set_text(s_hud_lab, buf);
+    const ForgeItemDef *it = cur_item();
+    char buf[32];
+    snprintf(buf, sizeof(buf), "L%d/%d", s_lvl, FORGE_MAX_LEVELS);
+    lv_label_set_text(s_hud_lvl_lab, buf);
+
+    for (int i = 0; i < FORGE_MAX_LIVES; i++) {
+        if (i < s_lives) {
+            lv_obj_set_style_bg_color(s_ember_dot[i], lv_color_make(255, 134, 48), 0);
+            lv_obj_set_style_border_color(s_ember_dot[i], lv_color_make(255, 224, 128), 0);
+        } else {
+            lv_obj_set_style_bg_color(s_ember_dot[i], lv_color_make(48, 28, 26), 0);
+            lv_obj_set_style_border_color(s_ember_dot[i], lv_color_make(96, 62, 58), 0);
+        }
+    }
+
+    int cur_hit = (s_strike < (int)it->strikes) ? (s_strike + 1) : (int)it->strikes;
+    snprintf(buf, sizeof(buf), "%d/%d", cur_hit, (int)it->strikes);
+    lv_label_set_text(s_hud_hit_lab, buf);
+
+    snprintf(buf, sizeof(buf), "%lu P", (unsigned long)s_score);
+    lv_label_set_text(s_hud_score_lab, buf);
+
     app_set_btn_text(s_reset_btn, app_tr("Neu", "Reset"));
     app_set_btn_text(s_top5_btn, "Top 5");
 }
@@ -169,11 +241,19 @@ static void show_overlay(int show, const char *title, const char *body, const ch
 static void setup_strike(int idx) {
     s_strike = idx;
     s_strike_elapsed_s = 0.0f;
-    s_speed_dps = (float)(128 + idx * 32);
+
+    int spd = 118 + (s_lvl - 1) * 14 + idx * 12;
+    if (spd < 118) spd = 118;
+    else if (spd > 348) spd = 348;
+    s_speed_dps = (float)spd;
     s_dir = (idx & 1) ? -1.0f : 1.0f;
-    s_sweet_width = (float)(60 - idx * 6);
-    if (s_sweet_width < 26.0f) s_sweet_width = 26.0f;
-    s_sweet_center = norm_deg(s_angle_deg + s_dir * (100.0f + (float)(esp_random() % 160u)));
+
+    int w = 62 - ((s_lvl - 1) * 24) / 10 - idx * 2;
+    if (w < 22) w = 22;
+    else if (w > 62) w = 62;
+    s_sweet_width = (float)w;
+
+    s_sweet_center = norm_deg(s_angle_deg + s_dir * (96.0f + (float)(esp_random() % 168u)));
 
     uint32_t start = (uint32_t)lroundf(norm_deg(s_sweet_center - s_sweet_width * 0.5f));
     uint32_t sweep = (uint32_t)lroundf(s_sweet_width);
@@ -185,93 +265,170 @@ static void setup_strike(int idx) {
     render_hud();
 }
 
-static void start_run(void) {
-    s_state = FORGE_ST_PLAY;
-    s_score = 0;
+static void start_level(int lvl) {
+    s_lvl = (lvl < 1) ? 1 : ((lvl > FORGE_MAX_LEVELS) ? FORGE_MAX_LEVELS : lvl);
+    s_lives = FORGE_MAX_LIVES;
+    s_item_score = 0;
     s_hits_gold = 0;
-    s_hs_submitted = 0;
     s_angle_deg = 270.0f;
     s_flash_s = 0.0f;
+    s_state = FORGE_ST_PLAY;
     s_last_tick_ms = now_ms();
     show_overlay(0, "", "", "", 0);
     setup_strike(0);
 }
 
+static void start_run(void) {
+    s_score = 0;
+    s_hs_submitted = 0;
+    start_level(1);
+}
+
 static void on_forge_hs_done(const char *name4, void *ud) {
-    (void)ud;
+    int won = (int)(intptr_t)ud;
     if (!s_active) return;
-    hs_insert(&s_hs, name4, s_score, (uint16_t)s_hits_gold);
+    hs_insert(&s_hs, name4, s_score, (uint16_t)s_lvl);
     hs_save(NVS_NS, &s_hs);
     char body[192];
     hs_format_lines(&s_hs, body, sizeof(body), " P");
-    s_state = FORGE_ST_DONE;
-    show_overlay(1, blade_grade(s_score), body, app_tr("SCHMIEDEN", "FORGE AGAIN"), 1);
+    s_state = won ? FORGE_ST_VICTORY : FORGE_ST_OVER;
+    show_overlay(1,
+                 won ? app_tr("MEISTER-SCHMIED!", "MASTER SMITH!")
+                     : app_tr("TOP 5 SCHMIEDE", "TOP 5 SMITHS"),
+                 body, app_tr("NEUER RUN", "NEW RUN"), won ? 1 : 2);
 }
 
 static void do_strike(void) {
     if (!s_active || s_state != FORGE_ST_PLAY) return;
     app_host_notify_activity();
 
+    const ForgeItemDef *it = cur_item();
     float diff = angle_diff(s_angle_deg, s_sweet_center);
     float half = s_sweet_width * 0.5f;
     uint32_t pts = 0;
+    int missed = 0;
+
     if (diff <= half * 0.45f) {
-        pts = 200u;
+        pts = (uint32_t)(120 + s_lvl * 15);
         s_hits_gold++;
         s_flash_kind = 1;
         app_audio_play(APP_SFX_ANVIL);
     } else if (diff <= half + 4.0f) {
-        pts = 125u;
+        pts = (uint32_t)(75 + s_lvl * 10);
         s_flash_kind = 1;
         app_audio_play(APP_SFX_ANVIL);
-    } else if (diff <= half + 20.0f) {
-        pts = 55u;
+    } else if (diff <= half + 16.0f) {
+        pts = (uint32_t)(30 + s_lvl * 4);
         s_flash_kind = 2;
         app_audio_play(APP_SFX_WALL_BUMP);
     } else {
-        pts = 0u;
+        missed = 1;
+        s_lives--;
         s_flash_kind = 3;
         app_audio_play(APP_SFX_LOCK_BREAK);
     }
-    if (pts > 0 && s_strike_elapsed_s < 2.2f) {
-        pts += (uint32_t)((2.2f - s_strike_elapsed_s) * 20.0f);
-    }
-    s_score += pts;
-    s_flash_s = 0.25f;
 
-    if (s_strike + 1 >= FORGE_STRIKES) {
-        s_strike = FORGE_STRIKES;
-        s_forged_cnt++;
+    if (pts > 0u && s_strike_elapsed_s < 2.0f) {
+        uint32_t spb = (uint32_t)((2.0f - s_strike_elapsed_s) * 17.5f);
+        if (spb > 35u) spb = 35u;
+        pts += spb;
+    }
+
+    s_item_score += pts;
+    s_score += pts;
+    s_flash_s = 0.28f;
+
+    if (missed && s_lives <= 0) {
+        s_lives = 0;
         if (s_score > s_best_score) s_best_score = s_score;
+        if ((uint32_t)s_lvl > s_best_lvl) s_best_lvl = (uint32_t)s_lvl;
         nvs_save();
-        update_blade_visual();
-        render_hud();
         app_set_hidden(s_sweet_arc, 1);
         app_set_hidden(s_spark_wrap, 1);
-        s_state = FORGE_ST_DONE;
-        app_audio_play((s_score >= 980u) ? APP_SFX_LEVEL_UP : APP_SFX_LOCK_OPEN);
+        s_state = FORGE_ST_OVER;
+        render_hud();
+        app_audio_play(APP_SFX_GAME_OVER);
 
         if (!s_hs_submitted && hs_qualifies(&s_hs, s_score)) {
             s_hs_submitted = 1;
             char sub[64];
-            snprintf(sub, sizeof(sub), "%s | %lu P", blade_grade(s_score), (unsigned long)s_score);
+            snprintf(sub, sizeof(sub), "L%d | %lu P", s_lvl, (unsigned long)s_score);
             show_overlay(0, "", "", "", 0);
             app_set_hidden(s_tap_btn, 1);
             app_set_hidden(s_reset_btn, 1);
             app_set_hidden(s_top5_btn, 1);
-            hs_picker_open(app_tr("NEUE TOP 5!", "NEW TOP 5!"), sub, on_forge_hs_done, NULL);
+            hs_picker_open(app_tr("NEUE TOP 5!", "NEW TOP 5!"), sub,
+                           on_forge_hs_done, (void *)(intptr_t)0);
         } else {
             char body[144];
             snprintf(body, sizeof(body),
-                     app_tr("Klinge: %s\nPunkte: %lu | Gold-Hits: %d/6\nBestwert: %lu P",
-                            "Blade: %s\nScore: %lu | Gold hits: %d/6\nBest: %lu pts"),
-                     blade_grade(s_score), (unsigned long)s_score, s_hits_gold,
-                     (unsigned long)s_best_score);
-            show_overlay(1, app_tr("GESCHMIEDET!", "FORGED!"), body,
-                         app_tr("NOCHMAL", "AGAIN"), 1);
+                     app_tr("%s (L%d/%d)\nPunkte: %lu P\nBest: L%lu | %lu P",
+                            "%s (L%d/%d)\nScore: %lu pts\nBest: L%lu | %lu pts"),
+                     app_tr(it->de, it->en), s_lvl, FORGE_MAX_LEVELS,
+                     (unsigned long)s_score,
+                     (unsigned long)s_best_lvl, (unsigned long)s_best_score);
+            show_overlay(1, app_tr("KLINGE ZERBROCHEN!", "BLADE SHATTERED!"),
+                         body, app_tr("NEUER RUN", "NEW RUN"), 2);
         }
-    } else {
+        return;
+    }
+
+    if (s_strike + 1 >= (int)it->strikes) {
+        uint32_t clear_bonus = (uint32_t)(s_lvl * 35 + s_lives * 25);
+        int all_done = (s_lvl >= FORGE_MAX_LEVELS) ? 1 : 0;
+        if (all_done) clear_bonus += 500u;
+        s_score += clear_bonus;
+        s_forged_cnt++;
+        if (s_score > s_best_score) s_best_score = s_score;
+        if ((uint32_t)s_lvl > s_best_lvl) s_best_lvl = (uint32_t)s_lvl;
+        nvs_save();
+
+        uint32_t max_sc = item_max_score(s_lvl, it->strikes);
+        const char *grd = item_grade(s_item_score, max_sc);
+        update_blade_visual();
+        render_hud();
+        app_set_hidden(s_sweet_arc, 1);
+        app_set_hidden(s_spark_wrap, 1);
+        app_audio_play(all_done ? APP_SFX_LEVEL_UP : APP_SFX_LOCK_OPEN);
+
+        if (all_done) {
+            s_state = FORGE_ST_VICTORY;
+            if (!s_hs_submitted && hs_qualifies(&s_hs, s_score)) {
+                s_hs_submitted = 1;
+                char sub[64];
+                snprintf(sub, sizeof(sub), app_tr("Score: %lu P", "Score: %lu pts"), (unsigned long)s_score);
+                show_overlay(0, "", "", "", 0);
+                app_set_hidden(s_tap_btn, 1);
+                app_set_hidden(s_reset_btn, 1);
+                app_set_hidden(s_top5_btn, 1);
+                hs_picker_open(app_tr("MEISTER-SCHMIED!", "MASTER SMITH!"), sub,
+                               on_forge_hs_done, (void *)(intptr_t)1);
+            } else {
+                char body[160];
+                snprintf(body, sizeof(body),
+                         app_tr("Alle %d Waffen geschmiedet!\n%s\nGesamt: %lu P (+500)",
+                                "All %d weapons forged!\n%s\nTotal: %lu pts (+500)"),
+                         FORGE_MAX_LEVELS, grd, (unsigned long)s_score);
+                show_overlay(1, app_tr("MEISTER-SCHMIED!", "MASTER SMITH!"),
+                             body, app_tr("NEUER RUN", "NEW RUN"), 1);
+            }
+        } else {
+            s_state = FORGE_ST_CLEAR;
+            char body[160];
+            snprintf(body, sizeof(body),
+                     app_tr("%s\nWertung: %s\nBonus: +%lu | Gesamt: %lu P",
+                            "%s\nGrade: %s\nBonus: +%lu | Total: %lu pts"),
+                     app_tr(it->de, it->en), grd,
+                     (unsigned long)clear_bonus, (unsigned long)s_score);
+            show_overlay(1, app_tr("GESCHMIEDET!", "FORGED!"),
+                         body, app_tr("WEITER", "NEXT"), 1);
+        }
+    } else if (!missed) {
         setup_strike(s_strike + 1);
+    } else {
+        /* Nach einem Fehlschlag mit verbleibender Glut gleichen Schlag weiterversuchen */
+        s_strike_elapsed_s = 0.0f;
+        render_hud();
     }
 }
 
@@ -304,7 +461,7 @@ static void on_timer(lv_timer_t *tm) {
     s_angle_deg = norm_deg(s_angle_deg + s_dir * s_speed_dps * dt);
     update_spark();
 
-    /* Optionaler Hammerschlag per kurzem Schütteln/Klopfen */
+    /* Optionaler Hammerschlag per kurzem Schuetteln/Klopfen */
     if (s_imu_ok && (now - s_last_shake_ms) >= SHAKE_COOLDOWN_MS) {
         float ax = 0.0f, ay = 0.0f, az = 1.0f;
         if (imu_qmi8658_read_accel(&ax, &ay, &az)) {
@@ -344,7 +501,9 @@ static void on_overlay_btn(lv_event_t *e) {
     (void)e;
     if (!s_active) return;
     app_audio_play(APP_SFX_CLICK);
-    if (s_state == FORGE_ST_TOP5) {
+    if (s_state == FORGE_ST_CLEAR) {
+        start_level(s_lvl + 1);
+    } else if (s_state == FORGE_ST_TOP5) {
         s_state = FORGE_ST_PLAY;
         show_overlay(0, "", "", "", 0);
         app_set_hidden(s_sweet_arc, 0);
@@ -363,13 +522,38 @@ static void forge_init(const AppHostCtx *ctx) {
     lv_obj_set_style_bg_opa(s_layer, LV_OPA_COVER, 0);
 
     lv_obj_t *hud = app_make_chip(s_layer, 1);
-    lv_obj_set_size(hud, 240, 24);
+    lv_obj_set_size(hud, 272, 24);
     lv_obj_set_style_pad_all(hud, 0, 0);
     lv_obj_align(hud, LV_ALIGN_TOP_MID, 0, 48);
-    s_hud_lab = lv_label_create(hud);
-    lv_obj_set_style_text_font(s_hud_lab, &lv_font_montserrat_14, 0);
-    lv_obj_set_style_text_color(s_hud_lab, lv_color_make(255, 224, 132), 0);
-    lv_obj_center(s_hud_lab);
+
+    s_hud_lvl_lab = lv_label_create(hud);
+    lv_obj_set_style_text_font(s_hud_lvl_lab, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(s_hud_lvl_lab, lv_color_make(255, 224, 132), 0);
+    lv_obj_align(s_hud_lvl_lab, LV_ALIGN_LEFT_MID, 10, 0);
+
+    for (int i = 0; i < FORGE_MAX_LIVES; i++) {
+        lv_obj_t *d = lv_obj_create(hud);
+        lv_obj_remove_style_all(d);
+        lv_obj_set_size(d, 10, 10);
+        lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(d, lv_color_make(255, 134, 48), 0);
+        lv_obj_set_style_bg_opa(d, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_color(d, lv_color_make(255, 224, 128), 0);
+        lv_obj_set_style_border_width(d, 1, 0);
+        lv_obj_align(d, LV_ALIGN_LEFT_MID, 72 + i * 14, 0);
+        lv_obj_set_clickable(d, false);
+        s_ember_dot[i] = d;
+    }
+
+    s_hud_hit_lab = lv_label_create(hud);
+    lv_obj_set_style_text_font(s_hud_hit_lab, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(s_hud_hit_lab, lv_color_make(224, 212, 194), 0);
+    lv_obj_align(s_hud_hit_lab, LV_ALIGN_LEFT_MID, 122, 0);
+
+    s_hud_score_lab = lv_label_create(hud);
+    lv_obj_set_style_text_font(s_hud_score_lab, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(s_hud_score_lab, lv_color_make(255, 212, 86), 0);
+    lv_obj_align(s_hud_score_lab, LV_ALIGN_RIGHT_MID, -10, 0);
 
     s_ring = lv_arc_create(s_layer);
     lv_obj_set_size(s_ring, FORGE_RING_D, FORGE_RING_D);
@@ -402,7 +586,7 @@ static void forge_init(const AppHostCtx *ctx) {
     s_anvil_base = lv_obj_create(s_layer);
     lv_obj_remove_style_all(s_anvil_base);
     lv_obj_set_size(s_anvil_base, 92, 26);
-    lv_obj_align(s_anvil_base, LV_ALIGN_CENTER, 0, FORGE_CENTER_DY + 28);
+    lv_obj_align(s_anvil_base, LV_ALIGN_CENTER, 0, FORGE_CENTER_DY + 20);
     lv_obj_set_style_bg_color(s_anvil_base, lv_color_make(48, 44, 52), 0);
     lv_obj_set_style_bg_opa(s_anvil_base, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(s_anvil_base, 6, 0);
@@ -411,7 +595,7 @@ static void forge_init(const AppHostCtx *ctx) {
     s_anvil_top = lv_obj_create(s_layer);
     lv_obj_remove_style_all(s_anvil_top);
     lv_obj_set_size(s_anvil_top, 144, 24);
-    lv_obj_align(s_anvil_top, LV_ALIGN_CENTER, 0, FORGE_CENTER_DY + 8);
+    lv_obj_align(s_anvil_top, LV_ALIGN_CENTER, 0, FORGE_CENTER_DY);
     lv_obj_set_style_bg_color(s_anvil_top, lv_color_make(76, 70, 82), 0);
     lv_obj_set_style_bg_opa(s_anvil_top, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(s_anvil_top, 8, 0);
@@ -422,7 +606,7 @@ static void forge_init(const AppHostCtx *ctx) {
     s_blade_obj = lv_obj_create(s_layer);
     lv_obj_remove_style_all(s_blade_obj);
     lv_obj_set_size(s_blade_obj, 128, 12);
-    lv_obj_align(s_blade_obj, LV_ALIGN_CENTER, 12, FORGE_CENTER_DY - 10);
+    lv_obj_align(s_blade_obj, LV_ALIGN_CENTER, 12, FORGE_CENTER_DY - 18);
     lv_obj_set_style_bg_color(s_blade_obj, lv_color_make(140, 130, 132), 0);
     lv_obj_set_style_bg_opa(s_blade_obj, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(s_blade_obj, 5, 0);
@@ -431,16 +615,21 @@ static void forge_init(const AppHostCtx *ctx) {
     s_blade_hilt = lv_obj_create(s_layer);
     lv_obj_remove_style_all(s_blade_hilt);
     lv_obj_set_size(s_blade_hilt, 14, 30);
-    lv_obj_align(s_blade_hilt, LV_ALIGN_CENTER, -52, FORGE_CENTER_DY - 10);
+    lv_obj_align(s_blade_hilt, LV_ALIGN_CENTER, -52, FORGE_CENTER_DY - 18);
     lv_obj_set_style_bg_color(s_blade_hilt, lv_color_make(198, 160, 74), 0);
     lv_obj_set_style_bg_opa(s_blade_hilt, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(s_blade_hilt, 3, 0);
     lv_obj_set_clickable(s_blade_hilt, false);
 
+    s_item_lab = lv_label_create(s_layer);
+    lv_obj_set_style_text_font(s_item_lab, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(s_item_lab, lv_color_make(255, 224, 132), 0);
+    lv_obj_align(s_item_lab, LV_ALIGN_CENTER, 0, FORGE_CENTER_DY + 52);
+
     s_grade_lab = lv_label_create(s_layer);
-    lv_obj_set_style_text_font(s_grade_lab, &lv_font_montserrat_16, 0);
-    lv_obj_set_style_text_color(s_grade_lab, lv_color_make(255, 232, 168), 0);
-    lv_obj_align(s_grade_lab, LV_ALIGN_CENTER, 0, FORGE_CENTER_DY + 62);
+    lv_obj_set_style_text_font(s_grade_lab, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(s_grade_lab, lv_color_make(224, 210, 190), 0);
+    lv_obj_align(s_grade_lab, LV_ALIGN_CENTER, 0, FORGE_CENTER_DY + 74);
 
     s_spark_wrap = lv_obj_create(s_layer);
     lv_obj_remove_style_all(s_spark_wrap);
@@ -453,8 +642,8 @@ static void forge_init(const AppHostCtx *ctx) {
     lv_obj_set_clickable(s_spark_wrap, false);
 
     s_overlay_box = lv_obj_create(s_layer);
-    lv_obj_set_size(s_overlay_box, 294, 164);
-    lv_obj_align(s_overlay_box, LV_ALIGN_TOP_MID, 0, 154);
+    lv_obj_set_size(s_overlay_box, 294, 168);
+    lv_obj_align(s_overlay_box, LV_ALIGN_TOP_MID, 0, 152);
     lv_obj_set_style_bg_color(s_overlay_box, lv_color_make(16, 10, 14), 0);
     lv_obj_set_style_bg_opa(s_overlay_box, LV_OPA_90, 0);
     lv_obj_set_style_radius(s_overlay_box, 16, 0);
@@ -514,7 +703,8 @@ static void forge_enter(void) {
     start_run();
     if (!s_tm) s_tm = lv_timer_create(on_timer, 20, NULL);
     else lv_timer_resume(s_tm);
-    ESP_LOGI(TAG, "Runen-Schmiede aktiv (Best=%lu)", (unsigned long)s_best_score);
+    ESP_LOGI(TAG, "Runen-Schmiede aktiv (Best=%lu, BestLvl=%lu)",
+             (unsigned long)s_best_score, (unsigned long)s_best_lvl);
 }
 
 static void forge_leave(void) {
@@ -532,6 +722,7 @@ static void forge_side_key(int dir) {
     if (!s_active) return;
     if (dir > 0) {
         if (s_state == FORGE_ST_PLAY) do_strike();
+        else if (s_state == FORGE_ST_CLEAR) start_level(s_lvl + 1);
         else start_run();
     } else if (dir < 0 && s_state == FORGE_ST_PLAY) {
         app_audio_play(APP_SFX_CLICK);
@@ -543,8 +734,8 @@ const AppDesc k_forge_app = {
     .id = "forge",
     .title_de = "Runen-Schmiede",
     .title_en = "Rune Forge",
-    .subtitle_de = "Amboss-Timing",
-    .subtitle_en = "Anvil Forging",
+    .subtitle_de = "15 Schmiede-Stufen",
+    .subtitle_en = "15-Level Forging",
     .accent = 0,
     .init = forge_init,
     .enter = forge_enter,
