@@ -10,7 +10,7 @@ You can install the ready-to-run firmware over USB-C directly from your browser 
 
 **[https://stonerrock.github.io/Pocket-D20/](https://stonerrock.github.io/Pocket-D20/)**
 
-The static page files and the merged ESP32-S3 firmware (`pocket-d20-merged.bin`, **v1.0.0**) live in [`docs/`](docs/) (`docs/index.html`, `docs/manifest.json`, `docs/firmware/pocket-d20-merged.bin`).
+The static page files and the merged ESP32-S3 firmware (`pocket-d20-merged.bin`, **v1.1.0**) live in [`docs/`](docs/) (`docs/index.html`, `docs/manifest.json`, `docs/firmware/pocket-d20-merged.bin`).
 
 The firmware boots into an extensible **swipe carousel (`POCKET D20`)** with global **DE / EN language switching**, **synthesized audio with 15 original background music loops, music toggle & volume control** (via the built-in ES8311 speaker), an **AXP2101 battery indicator**, **real ESP32-S3 light sleep (3 min, touch-only wake)**, **contextual save reset**, and **14 full apps**:
 

@@ -10,7 +10,7 @@ Du kannst die fertige Firmware ohne ESP-IDF direkt per USB-C im Browser installi
 
 **[https://stonerrock.github.io/Pocket-D20/](https://stonerrock.github.io/Pocket-D20/)**
 
-Die statischen Seiten-Dateien sowie die gemergte ESP32-S3-Firmware (`pocket-d20-merged.bin`, **v1.0.0**) liegen im Ordner [`docs/`](docs/) (`docs/index.html`, `docs/manifest.json`, `docs/firmware/pocket-d20-merged.bin`).
+Die statischen Seiten-Dateien sowie die gemergte ESP32-S3-Firmware (`pocket-d20-merged.bin`, **v1.1.0**) liegen im Ordner [`docs/`](docs/) (`docs/index.html`, `docs/manifest.json`, `docs/firmware/pocket-d20-merged.bin`).
 
 Die Firmware startet in ein erweiterbares **Swipe-Karussell (`POCKET D20`)** mit globaler **DE / EN Sprachumschaltung**, **synthetischer Audio-Engine inkl. 15 eigener Hintergrundmelodien, Musik-Toggle & Lautstärkeregelung** (über den eingebauten ES8311-Lautsprecher), **AXP2101-Akku-Anzeige**, **echtem ESP32-S3 Light Sleep (3 Min., reines Touch-Wakeup)**, **kontextabhängigem Spielstände-Reset** und **14 vollwertigen Apps**:
 
