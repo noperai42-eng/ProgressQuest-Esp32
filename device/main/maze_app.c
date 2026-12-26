@@ -104,6 +104,7 @@ typedef struct {
 typedef struct {
     const char *name_de;
     const char *name_en;
+    uint16_t time_limit_s;
     float start_x;
     float start_y;
     float goal_x;
@@ -129,6 +130,7 @@ static const MazeLevel k_levels[MAZE_LEVEL_COUNT] = {
     {
         .name_de = "Vorhof der Runen",
         .name_en = "Rune Courtyard",
+        .time_limit_s = 35,
         .start_x = 0.0f, .start_y = -134.0f,
         .goal_x = 0.0f, .goal_y = 0.0f,
         .arc_n = 2, .wall_n = 1, .pillar_n = 0, .item_n = 4, .trap_n = 0,
@@ -151,6 +153,7 @@ static const MazeLevel k_levels[MAZE_LEVEL_COUNT] = {
     {
         .name_de = "Halle der Klingen",
         .name_en = "Hall of Blades",
+        .time_limit_s = 45,
         .start_x = 0.0f, .start_y = -138.0f,
         .goal_x = 0.0f, .goal_y = 0.0f,
         .arc_n = 3, .wall_n = 2, .pillar_n = 0, .item_n = 5, .trap_n = 2,
@@ -182,6 +185,7 @@ static const MazeLevel k_levels[MAZE_LEVEL_COUNT] = {
     {
         .name_de = "Schatzkammer",
         .name_en = "Vault Labyrinth",
+        .time_limit_s = 50,
         .start_x = -138.0f, .start_y = 0.0f,
         .goal_x = 0.0f, .goal_y = 0.0f,
         .arc_n = 3, .wall_n = 3, .pillar_n = 0, .item_n = 7, .trap_n = 3,
@@ -215,6 +219,7 @@ static const MazeLevel k_levels[MAZE_LEVEL_COUNT] = {
     {
         .name_de = "Abgrund-Spirale",
         .name_en = "Abyss Spiral",
+        .time_limit_s = 55,
         .start_x = 0.0f, .start_y = 138.0f,
         .goal_x = 0.0f, .goal_y = 0.0f,
         .arc_n = 3, .wall_n = 2, .pillar_n = 2, .item_n = 7, .trap_n = 4,
@@ -252,6 +257,7 @@ static const MazeLevel k_levels[MAZE_LEVEL_COUNT] = {
     {
         .name_de = "Krypta des Waechters",
         .name_en = "Warden's Crypt",
+        .time_limit_s = 65,
         .start_x = 141.0f, .start_y = 0.0f,
         .goal_x = 0.0f, .goal_y = 0.0f,
         .arc_n = 4, .wall_n = 3, .pillar_n = 2, .item_n = 7, .trap_n = 5,
@@ -292,6 +298,7 @@ static const MazeLevel k_levels[MAZE_LEVEL_COUNT] = {
     {
         .name_de = "Thronsaal des Lichts",
         .name_en = "Sanctum of Light",
+        .time_limit_s = 75,
         .start_x = 0.0f, .start_y = -141.0f,
         .goal_x = 0.0f, .goal_y = 0.0f,
         .arc_n = 4, .wall_n = 3, .pillar_n = 3, .item_n = 10, .trap_n = 6,
@@ -345,6 +352,9 @@ static int s_lvl = 0;
 static int s_hearts = MAZE_MAX_HEARTS;
 static uint32_t s_run_gold = 0;
 static uint32_t s_lvl_start_gold = 0;
+static uint32_t s_run_score = 0;
+static uint32_t s_lvl_start_score = 0;
+static uint32_t s_best_score = 0;
 static uint32_t s_best_ms = 0;
 static uint32_t s_best_gold = 0;
 static uint32_t s_total_gold = 0;
@@ -375,6 +385,7 @@ static int s_last_portal_opa = -1;
 
 /* Zeiten */
 static uint32_t s_run_elapsed_ms = 0;
+static uint32_t s_lvl_rem_ms = 0;
 static uint32_t s_last_tick_ms = 0;
 static uint32_t s_last_bump_ms = 0;
 static uint32_t s_last_act_ms = 0;
@@ -454,6 +465,7 @@ static void format_time_ms(uint32_t ms, char *buf, size_t len) {
 }
 
 static void nvs_load_stats(void) {
+    s_best_score = 0;
     s_best_ms = 0;
     s_best_gold = 0;
     s_total_gold = 0;
@@ -464,6 +476,9 @@ static void nvs_load_stats(void) {
         return;
     }
     uint32_t v = 0;
+    if (nvs_get_u32(h, "best_score", &v) == ESP_OK) {
+        s_best_score = v;
+    }
     if (nvs_get_u32(h, "best_ms", &v) == ESP_OK) {
         s_best_ms = v;
     }
@@ -487,6 +502,7 @@ static void nvs_save_stats(void) {
     if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) {
         return;
     }
+    (void)nvs_set_u32(h, "best_score", s_best_score);
     (void)nvs_set_u32(h, "best_ms", s_best_ms);
     (void)nvs_set_u32(h, "best_gold", s_best_gold);
     (void)nvs_set_u32(h, "tot_gold", s_total_gold);
@@ -815,12 +831,17 @@ static void render_hud(void) {
         }
     }
 
-    snprintf(buf, sizeof(buf), "%lug", (unsigned long)s_run_gold);
+    snprintf(buf, sizeof(buf), "%luP", (unsigned long)s_run_score);
     lv_label_set_text(s_hud_gold_lab, buf);
 
-    format_time_ms(s_run_elapsed_ms, buf, sizeof(buf));
+    uint32_t rem_sec = (s_lvl_rem_ms + 999u) / 1000u;
+    format_time_ms(rem_sec * 1000u, buf, sizeof(buf));
     lv_label_set_text(s_hud_time_lab, buf);
-    s_last_hud_sec = s_run_elapsed_ms / 1000u;
+    lv_obj_set_style_text_color(s_hud_time_lab,
+                                (rem_sec <= 10u) ? lv_color_make(255, 92, 84)
+                                                 : lv_color_make(216, 208, 192),
+                                0);
+    s_last_hud_sec = rem_sec;
 
     app_set_btn_text(s_zero_btn, app_tr("Null", "Zero"));
     app_style_btn(s_zero_btn, 0);
@@ -936,10 +957,13 @@ static void load_level(int idx, int keep_gold) {
     memset(s_item_taken, 0, sizeof(s_item_taken));
     if (keep_gold) {
         s_lvl_start_gold = s_run_gold;
+        s_lvl_start_score = s_run_score;
     } else {
         s_run_gold = s_lvl_start_gold;
+        s_run_score = s_lvl_start_score;
     }
 
+    s_lvl_rem_ms = (uint32_t)lv->time_limit_s * 1000u;
     s_bx = lv->start_x;
     s_by = lv->start_y;
     s_vx = 0.0f;
@@ -963,6 +987,8 @@ static void start_new_run(void) {
     s_hearts = MAZE_MAX_HEARTS;
     s_run_gold = 0;
     s_lvl_start_gold = 0;
+    s_run_score = 0;
+    s_lvl_start_score = 0;
     s_run_elapsed_ms = 0;
     s_new_record = 0;
     s_last_tick_ms = now_ms();
@@ -1078,12 +1104,14 @@ static void check_triggers(const MazeLevel *lv) {
                     s_hearts++;
                 } else {
                     s_run_gold += 5;
+                    s_run_score += 50u;
                 }
                 s_flash_kind = 2;
                 s_flash_s = 0.25f;
                 app_audio_play(APP_SFX_POTION);
             } else {
                 s_run_gold++;
+                s_run_score += 25u;
                 s_flash_kind = 1;
                 s_flash_s = 0.20f;
                 app_audio_play(APP_SFX_COINS);
@@ -1113,27 +1141,20 @@ static void check_triggers(const MazeLevel *lv) {
                     if (s_run_gold > s_best_gold) {
                         s_best_gold = s_run_gold;
                     }
-                    if (s_best_lvl > 0 || s_run_gold > 0) {
+                    if (s_run_score > s_best_score) {
+                        s_best_score = s_run_score;
+                    }
+                    if (s_best_lvl > 0 || s_run_gold > 0 || s_best_score > 0) {
                         nvs_save_stats();
                     }
                     render_hud();
                     app_audio_play(APP_SFX_GAME_OVER);
                     char body[144];
-                    if (s_best_ms > 0) {
-                        char bbuf[16];
-                        format_time_ms(s_best_ms, bbuf, sizeof(bbuf));
-                        snprintf(body, sizeof(body),
-                                 app_tr("Level %d/%d  |  Gold: %lu\nBest: L%lu | %lu g | %s",
-                                        "Level %d/%d  |  Gold: %lu\nBest: L%lu | %lu g | %s"),
-                                 s_lvl + 1, MAZE_LEVEL_COUNT, (unsigned long)s_run_gold,
-                                 (unsigned long)s_best_lvl, (unsigned long)s_best_gold, bbuf);
-                    } else {
-                        snprintf(body, sizeof(body),
-                                 app_tr("Level %d/%d  |  Gold: %lu\nBest: L%lu | %lu g",
-                                        "Level %d/%d  |  Gold: %lu\nBest: L%lu | %lu g"),
-                                 s_lvl + 1, MAZE_LEVEL_COUNT, (unsigned long)s_run_gold,
-                                 (unsigned long)s_best_lvl, (unsigned long)s_best_gold);
-                    }
+                    snprintf(body, sizeof(body),
+                             app_tr("Level %d/%d  |  Score: %lu P\nGold: %lu  |  Best: %lu P",
+                                    "Level %d/%d  |  Score: %lu pts\nGold: %lu  |  Best: %lu pts"),
+                             s_lvl + 1, MAZE_LEVEL_COUNT, (unsigned long)s_run_score,
+                             (unsigned long)s_run_gold, (unsigned long)s_best_score);
                     show_overlay(1, app_tr("GEFALLEN!", "FALLEN!"), body,
                                  app_tr("NEUER RUN", "NEW RUN"), 2);
                 } else {
@@ -1161,21 +1182,31 @@ static void check_triggers(const MazeLevel *lv) {
             char bbuf[16];
             format_time_ms(s_run_elapsed_ms, tbuf, sizeof(tbuf));
 
+            uint32_t rem_sec = (s_lvl_rem_ms + 999u) / 1000u;
+            uint32_t lvl_bonus = (uint32_t)(s_lvl + 1) * 100u;
+            uint32_t time_bonus = rem_sec * 10u;
+            s_run_score += lvl_bonus + time_bonus;
+            s_new_record = (s_run_score > s_best_score) ? 1 : 0;
+            if (s_new_record) {
+                s_best_score = s_run_score;
+            }
+            if (s_run_gold > s_best_gold) {
+                s_best_gold = s_run_gold;
+            }
+
             if (s_lvl + 1 < MAZE_LEVEL_COUNT) {
                 s_state = MAZE_ST_CLEAR;
                 if ((uint32_t)(s_lvl + 1) > s_best_lvl) {
                     s_best_lvl = (uint32_t)(s_lvl + 1);
                 }
-                if (s_run_gold > s_best_gold) {
-                    s_best_gold = s_run_gold;
-                }
                 nvs_save_stats();
                 snprintf(body, sizeof(body),
-                         app_tr("%s\nGold: %lu  |  Zeit: %s\nBest: L%lu | %lu g",
-                                "%s\nGold: %lu  |  Time: %s\nBest: L%lu | %lu g"),
-                         app_tr(lv->name_de, lv->name_en),
-                         (unsigned long)s_run_gold, tbuf,
-                         (unsigned long)s_best_lvl, (unsigned long)s_best_gold);
+                         app_tr("Level +%lu | Zeit +%lu (%lus)\nScore: %lu P (Best: %lu P)%s",
+                                "Level +%lu | Time +%lu (%lus)\nScore: %lu pts (Best: %lu)%s"),
+                         (unsigned long)lvl_bonus, (unsigned long)time_bonus,
+                         (unsigned long)rem_sec,
+                         (unsigned long)s_run_score, (unsigned long)s_best_score,
+                         s_new_record ? app_tr("\nNEUER REKORD!", "\nNEW RECORD!") : "");
                 show_overlay(1, app_tr("PORTAL ERREICHT!", "PORTAL REACHED!"), body,
                              app_tr("WEITER", "NEXT"), 1);
             } else {
@@ -1183,22 +1214,19 @@ static void check_triggers(const MazeLevel *lv) {
                 s_best_lvl = MAZE_LEVEL_COUNT;
                 s_clears++;
                 s_total_gold += s_run_gold;
-                s_new_record = 0;
                 if (s_best_ms == 0 || s_run_elapsed_ms < s_best_ms) {
                     s_best_ms = s_run_elapsed_ms;
-                    s_new_record = 1;
-                }
-                if (s_run_gold > s_best_gold) {
-                    s_best_gold = s_run_gold;
                 }
                 nvs_save_stats();
                 format_time_ms(s_best_ms, bbuf, sizeof(bbuf));
                 snprintf(body, sizeof(body),
-                         app_tr("Zeit: %s (Best: %s)%s\nGold: %lu | Siege: %lu",
-                                "Time: %s (Best: %s)%s\nGold: %lu | Clears: %lu"),
-                         tbuf, bbuf,
+                         app_tr("Level +%lu | Zeit +%lu (%lus)\nScore: %lu P (Best: %lu P)%s\nZeit: %s | Siege: %lu",
+                                "Level +%lu | Time +%lu (%lus)\nScore: %lu pts (Best: %lu)%s\nTime: %s | Clears: %lu"),
+                         (unsigned long)lvl_bonus, (unsigned long)time_bonus,
+                         (unsigned long)rem_sec,
+                         (unsigned long)s_run_score, (unsigned long)s_best_score,
                          s_new_record ? app_tr("\nNEUER REKORD!", "\nNEW RECORD!") : "",
-                         (unsigned long)s_run_gold, (unsigned long)s_clears);
+                         tbuf, (unsigned long)s_clears);
                 show_overlay(1, app_tr("SIEG!", "VICTORY!"), body,
                              app_tr("NEUER RUN", "NEW RUN"), 1);
             }
@@ -1245,6 +1273,32 @@ static void on_maze_timer(lv_timer_t *tm) {
 
     const MazeLevel *lv = &k_levels[s_lvl];
     s_run_elapsed_ms += dt_ms;
+    if (dt_ms >= s_lvl_rem_ms) {
+        s_lvl_rem_ms = 0;
+        s_state = MAZE_ST_GAMEOVER;
+        if ((uint32_t)(s_lvl + 1) > s_best_lvl) {
+            s_best_lvl = (uint32_t)(s_lvl + 1);
+        }
+        if (s_run_gold > s_best_gold) {
+            s_best_gold = s_run_gold;
+        }
+        if (s_run_score > s_best_score) {
+            s_best_score = s_run_score;
+        }
+        nvs_save_stats();
+        render_hud();
+        app_audio_play(APP_SFX_GAME_OVER);
+        char body[144];
+        snprintf(body, sizeof(body),
+                 app_tr("Level %d/%d  |  Score: %lu P\nGold: %lu  |  Best: %lu P",
+                        "Level %d/%d  |  Score: %lu pts\nGold: %lu  |  Best: %lu pts"),
+                 s_lvl + 1, MAZE_LEVEL_COUNT, (unsigned long)s_run_score,
+                 (unsigned long)s_run_gold, (unsigned long)s_best_score);
+        show_overlay(1, app_tr("ZEIT ABGELAUFEN!", "TIME'S UP!"), body,
+                     app_tr("NEUER RUN", "NEW RUN"), 2);
+        return;
+    }
+    s_lvl_rem_ms -= dt_ms;
     if (s_grace_s > 0.0f) {
         s_grace_s -= dt;
         if (s_grace_s < 0.0f) s_grace_s = 0.0f;
@@ -1309,13 +1363,17 @@ static void on_maze_timer(lv_timer_t *tm) {
         app_host_notify_activity();
     }
 
-    /* Timer-Text nur einmal pro Sekunde aktualisieren */
-    uint32_t cur_sec = s_run_elapsed_ms / 1000u;
-    if (cur_sec != s_last_hud_sec) {
-        s_last_hud_sec = cur_sec;
+    /* Countdown-Text nur einmal pro Sekunde aktualisieren */
+    uint32_t rem_sec = (s_lvl_rem_ms + 999u) / 1000u;
+    if (rem_sec != s_last_hud_sec) {
+        s_last_hud_sec = rem_sec;
         char tbuf[16];
-        format_time_ms(s_run_elapsed_ms, tbuf, sizeof(tbuf));
+        format_time_ms(rem_sec * 1000u, tbuf, sizeof(tbuf));
         lv_label_set_text(s_hud_time_lab, tbuf);
+        lv_obj_set_style_text_color(s_hud_time_lab,
+                                    (rem_sec <= 10u) ? lv_color_make(255, 92, 84)
+                                                     : lv_color_make(216, 208, 192),
+                                    0);
     }
 }
 
@@ -1388,7 +1446,7 @@ static void maze_app_init(const AppHostCtx *ctx) {
 
     /* Kompaktes oberes HUD unterhalb von < Menue & Akku-Pill */
     s_hud_chip = app_make_chip(s_layer, 1);
-    lv_obj_set_size(s_hud_chip, 232, 24);
+    lv_obj_set_size(s_hud_chip, 252, 24);
     lv_obj_set_style_pad_all(s_hud_chip, 0, 0);
     lv_obj_align(s_hud_chip, LV_ALIGN_TOP_MID, 0, 48);
 
@@ -1406,7 +1464,7 @@ static void maze_app_init(const AppHostCtx *ctx) {
     s_hud_gold_lab = lv_label_create(s_hud_chip);
     lv_obj_set_style_text_font(s_hud_gold_lab, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(s_hud_gold_lab, lv_color_make(255, 212, 86), 0);
-    lv_obj_align(s_hud_gold_lab, LV_ALIGN_LEFT_MID, 106, 0);
+    lv_obj_align(s_hud_gold_lab, LV_ALIGN_LEFT_MID, 104, 0);
 
     s_hud_time_lab = lv_label_create(s_hud_chip);
     lv_obj_set_style_text_font(s_hud_time_lab, &lv_font_montserrat_14, 0);

@@ -23,6 +23,7 @@
 #include "maze_app.h"
 #include "nvs.h"
 #include "pmic_axp2101.h"
+#include "settings_app.h"
 #include "shufflepuck_app.h"
 #include "tilt_pong_app.h"
 
@@ -47,6 +48,7 @@ static const AppDesc *const k_apps[] = {
     &k_alchemy_app,
     &k_archery_app,
     &k_dodger_app,
+    &k_settings_app,
 };
 
 #define APP_COUNT ((int)(sizeof(k_apps) / sizeof(k_apps[0])))
@@ -66,6 +68,7 @@ static const AppBgmTrack k_app_bgm[APP_COUNT] = {
     APP_BGM_ALCHEMY,
     APP_BGM_ARCHERY,
     APP_BGM_DODGER,
+    APP_BGM_MENU,
 };
 
 static const char *const k_app_nvs[APP_COUNT] = {
@@ -83,6 +86,7 @@ static const char *const k_app_nvs[APP_COUNT] = {
     "pocket_alch",   /* alchemy */
     "pocket_arch",   /* archery */
     "pocket_dodge",  /* dodger */
+    NULL,            /* settings */
 };
 
 static int app_has_nvs_data(int idx) {
@@ -98,10 +102,10 @@ static int app_has_nvs_data(int idx) {
     return 0;
 }
 #define CAROUSEL_SLOTS       3   /* 0=links, 1=mitte, 2=rechts */
-#define CAROUSEL_CARD_W      248
-#define CAROUSEL_CARD_H      136
-#define CAROUSEL_CARD_Y      122
-#define CAROUSEL_SPACING     272
+#define CAROUSEL_CARD_W      304
+#define CAROUSEL_CARD_H      200
+#define CAROUSEL_CARD_Y      98
+#define CAROUSEL_SPACING     334
 #define CAROUSEL_SWIPE_PX    38
 #define CAROUSEL_TAP_PX      20
 #define CAROUSEL_ANIM_MS     125
@@ -111,8 +115,10 @@ static int app_has_nvs_data(int idx) {
 #define SCREEN_DIM_MS      60000u
 #define SCREEN_OFF_MS      180000u
 #define BRIGHTNESS_ACTIVE  100
-#define BRIGHTNESS_DIM     20
+#define BRIGHTNESS_MIN     20
 #define BRIGHTNESS_OFF     0
+#define CFG_NVS_NS         "pocket_cfg"
+#define CFG_KEY_BRIGHT     "bright"
 #define BAT_POLL_TICKS     25 /* 25 * 80ms = 2.0s */
 
 typedef enum {
@@ -135,8 +141,6 @@ static int32_t s_drag_max_move = 0;
 static lv_obj_t *s_home_layer;
 static lv_obj_t *s_home_bg;
 static lv_obj_t *s_home_title_chip;
-static lv_obj_t *s_home_sub_chip;
-static lv_obj_t *s_home_sub_lab;
 static lv_obj_t *s_card[CAROUSEL_SLOTS];
 static lv_obj_t *s_card_idx_lab[CAROUSEL_SLOTS];
 static lv_obj_t *s_card_title_lab[CAROUSEL_SLOTS];
@@ -144,11 +148,6 @@ static lv_obj_t *s_card_sub_lab[CAROUSEL_SLOTS];
 static lv_obj_t *s_card_hint_lab[CAROUSEL_SLOTS];
 static lv_obj_t *s_dots[APP_COUNT];
 static lv_obj_t *s_carousel_hit;
-static lv_obj_t *s_lang_btn;
-static lv_obj_t *s_music_btn;
-static lv_obj_t *s_snd_btn;
-static lv_obj_t *s_vol_down_btn;
-static lv_obj_t *s_vol_up_btn;
 static lv_obj_t *s_reset_saves_btn;
 
 /* Sicherheits-Modal fuer Spielstaende-Reset */
@@ -173,6 +172,7 @@ static int s_bat_poll_ticks = 0;
 /* Display-Ruhezustand & Touch-Wake-Overlay */
 static lv_obj_t *s_wake_overlay;
 static ScreenPwrState s_pwr_state = PWR_ON;
+static int s_user_brightness = BRIGHTNESS_ACTIVE;
 
 /* Host-Timer & BOOT-Longpress-Erkennung */
 static lv_timer_t *s_host_tm;
@@ -363,6 +363,67 @@ static void update_battery_ui(void) {
     lv_label_set_text(s_bat_lab, buf);
 }
 
+static int calc_dim_brightness(int active_pct) {
+    int d = (active_pct * 20) / 100;
+    if (d < 8) d = 8;
+    if (d >= active_pct) d = (active_pct > 8) ? (active_pct - 4) : 8;
+    return d;
+}
+
+static void load_brightness_nvs(void) {
+    s_user_brightness = BRIGHTNESS_ACTIVE;
+    nvs_handle_t h = 0;
+    if (nvs_open(CFG_NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+        uint8_t val = BRIGHTNESS_ACTIVE;
+        if (nvs_get_u8(h, CFG_KEY_BRIGHT, &val) == ESP_OK && val >= BRIGHTNESS_MIN && val <= 100) {
+            s_user_brightness = (int)val;
+        }
+        nvs_close(h);
+    }
+}
+
+static void save_brightness_nvs(void) {
+    nvs_handle_t h = 0;
+    if (nvs_open(CFG_NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+        (void)nvs_set_u8(h, CFG_KEY_BRIGHT, (uint8_t)s_user_brightness);
+        (void)nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+int app_host_get_brightness(void) {
+    return s_user_brightness;
+}
+
+void app_host_set_brightness(int pct) {
+    if (pct < BRIGHTNESS_MIN) {
+        pct = BRIGHTNESS_MIN;
+    } else if (pct > 100) {
+        pct = 100;
+    }
+    s_user_brightness = pct;
+    save_brightness_nvs();
+    if (s_pwr_state == PWR_ON) {
+        (void)bsp_display_brightness_set(s_user_brightness);
+    } else if (s_pwr_state == PWR_DIM) {
+        (void)bsp_display_brightness_set(calc_dim_brightness(s_user_brightness));
+    }
+    ESP_LOGI(TAG, "Helligkeit gesetzt: %d%%", s_user_brightness);
+}
+
+int app_host_step_brightness(int delta_pct) {
+    int next = s_user_brightness + delta_pct;
+    next = ((next + 10) / 20) * 20;
+    if (next < BRIGHTNESS_MIN) {
+        next = BRIGHTNESS_MIN;
+    } else if (next > 100) {
+        next = 100;
+    }
+    app_host_set_brightness(next);
+    app_audio_play(APP_SFX_CLICK);
+    return next;
+}
+
 static void screen_set_state(ScreenPwrState next) {
     if (next == s_pwr_state) {
         return;
@@ -372,7 +433,7 @@ static void screen_set_state(ScreenPwrState next) {
 
     if (next == PWR_ON) {
         app_set_hidden(s_wake_overlay, 1);
-        (void)bsp_display_brightness_set(BRIGHTNESS_ACTIVE);
+        (void)bsp_display_brightness_set(s_user_brightness);
         s_boot_hold_ticks = 0;
         s_boot_hold_fired = 0;
         if (prev == PWR_OFF) {
@@ -381,12 +442,13 @@ static void screen_set_state(ScreenPwrState next) {
             app_audio_set_music(1);
         }
         app_audio_set_music_duck(100);
-        ESP_LOGI(TAG, "Display: ON (%d%%)", BRIGHTNESS_ACTIVE);
+        ESP_LOGI(TAG, "Display: ON (%d%%)", s_user_brightness);
     } else if (next == PWR_DIM) {
+        int dim = calc_dim_brightness(s_user_brightness);
         app_set_hidden(s_wake_overlay, 1);
-        (void)bsp_display_brightness_set(BRIGHTNESS_DIM);
+        (void)bsp_display_brightness_set(dim);
         app_audio_set_music_duck(28);
-        ESP_LOGI(TAG, "Display: DIM (%d%%)", BRIGHTNESS_DIM);
+        ESP_LOGI(TAG, "Display: DIM (%d%%)", dim);
     } else {
         app_audio_set_music(0);
         app_set_hidden(s_wake_overlay, 0);
@@ -483,11 +545,6 @@ static void render_launcher(void) {
     int has_save = app_has_nvs_data(s_cur_app);
     app_set_hidden(s_home_layer, !in_home);
     app_set_hidden(s_carousel_hit, !show_home_ctrl);
-    app_set_hidden(s_lang_btn, !show_home_ctrl);
-    app_set_hidden(s_music_btn, !show_home_ctrl);
-    app_set_hidden(s_snd_btn, !show_home_ctrl);
-    app_set_hidden(s_vol_down_btn, !show_home_ctrl);
-    app_set_hidden(s_vol_up_btn, !show_home_ctrl);
     app_set_hidden(s_reset_saves_btn, !(show_home_ctrl && has_save));
     app_set_hidden(s_reset_box, !(in_home && s_reset_modal_open));
     app_set_hidden(s_reset_yes_btn, !(in_home && s_reset_modal_open));
@@ -502,29 +559,7 @@ static void render_launcher(void) {
         lv_obj_align(s_bat_pill, LV_ALIGN_TOP_MID, 40, 20);
     }
 
-    /* Alle Texte an die globale Sprache anpassen */
-    lv_label_set_text(s_home_sub_lab, app_tr("Hauptmenue", "Main Menu"));
     app_set_btn_text(s_back_btn, app_tr("< Menue", "< Menu"));
-    app_set_btn_text(s_lang_btn, app_tr("Sprache: DE", "Lang: EN"));
-    app_style_btn(s_lang_btn, 0);
-
-    int mus_on = app_audio_is_music_enabled();
-    app_set_btn_text(s_music_btn, mus_on ? app_tr("Musik: AN", "Music: ON")
-                                         : app_tr("Musik: AUS", "Music: OFF"));
-    app_style_btn(s_music_btn, mus_on ? 0 : 3);
-
-    int snd_on = app_audio_is_enabled();
-    int vol = app_audio_get_volume();
-    char sbuf[24];
-    if (snd_on) {
-        snprintf(sbuf, sizeof(sbuf), app_tr("Ton: %d%%", "Vol: %d%%"), vol);
-    } else {
-        snprintf(sbuf, sizeof(sbuf), "%s", app_tr("Ton: AUS", "Vol: OFF"));
-    }
-    app_set_btn_text(s_snd_btn, sbuf);
-    app_style_btn(s_snd_btn, snd_on ? 0 : 3);
-    app_style_btn(s_vol_down_btn, (snd_on && vol > 0) ? 0 : 3);
-    app_style_btn(s_vol_up_btn, (snd_on && vol >= 100) ? 3 : 0);
     app_set_btn_text(s_reset_saves_btn, app_tr("Reset", "Reset"));
     app_style_btn(s_reset_saves_btn, 0);
 
@@ -609,7 +644,7 @@ static void render_launcher(void) {
                 lv_obj_set_size(s_dots[i], inact_sz, inact_sz);
                 lv_obj_set_style_bg_color(s_dots[i], lv_color_make(92, 80, 68), 0);
             }
-            lv_obj_align(s_dots[i], LV_ALIGN_TOP_MID, start_x + i * step_dot, 276);
+            lv_obj_align(s_dots[i], LV_ALIGN_TOP_MID, start_x + i * step_dot, 320);
         }
     }
 
@@ -758,12 +793,12 @@ static void on_carousel_touch(lv_event_t *e) {
             s_carousel_x = 0;
             position_carousel_cards();
 
-            if (s_drag_start_x < 104) {
+            if (s_drag_start_x < 78) {
                 app_audio_play(APP_SFX_CLICK);
                 step_carousel(-1, 1);
                 return;
             }
-            if (s_drag_start_x > 362) {
+            if (s_drag_start_x > 388) {
                 app_audio_play(APP_SFX_CLICK);
                 step_carousel(1, 1);
                 return;
@@ -785,43 +820,6 @@ static void on_carousel_touch(lv_event_t *e) {
         /* Abgebrochener Mini-Swipe: sanft zurueck zur Mitte */
         animate_carousel_from(s_carousel_x, 120);
     }
-}
-
-static void on_lang_btn(lv_event_t *e) {
-    (void)e;
-    if (s_active_app >= 0) {
-        return;
-    }
-    app_audio_play(APP_SFX_CLICK);
-    (void)app_lang_toggle();
-    render_launcher();
-}
-
-static void on_snd_btn(lv_event_t *e) {
-    (void)e;
-    if (s_active_app >= 0) {
-        return;
-    }
-    (void)app_audio_toggle();
-    render_launcher();
-}
-
-static void on_vol_btn(lv_event_t *e) {
-    if (s_active_app >= 0) {
-        return;
-    }
-    int delta = (int)(intptr_t)lv_event_get_user_data(e);
-    (void)app_audio_volume_step(delta);
-    render_launcher();
-}
-
-static void on_music_btn(lv_event_t *e) {
-    (void)e;
-    if (s_active_app >= 0 || s_reset_modal_open) {
-        return;
-    }
-    (void)app_audio_toggle_music();
-    render_launcher();
 }
 
 static void erase_app_save(int idx) {
@@ -940,6 +938,7 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
 
     app_lang_init();
     app_audio_init();
+    load_brightness_nvs();
     (void)pmic_axp2101_init();
 
     lv_obj_t *scr = lv_screen_active();
@@ -969,26 +968,19 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
     app_set_img(s_home_bg, tami_art_portal_void(), 1);
 
     s_home_title_chip = app_make_chip(s_home_layer, 1);
-    lv_obj_align(s_home_title_chip, LV_ALIGN_TOP_MID, 0, 38);
+    lv_obj_align(s_home_title_chip, LV_ALIGN_TOP_MID, 0, 42);
     lv_obj_t *tlab = lv_label_create(s_home_title_chip);
     lv_label_set_text(tlab, "POCKET D20");
     lv_obj_set_style_text_color(tlab, lv_color_make(255, 224, 132), 0);
     lv_obj_set_style_text_font(tlab, &lv_font_montserrat_20, 0);
     lv_obj_center(tlab);
 
-    s_home_sub_chip = app_make_chip(s_home_layer, 0);
-    lv_obj_align(s_home_sub_chip, LV_ALIGN_TOP_MID, 0, 76);
-    s_home_sub_lab = lv_label_create(s_home_sub_chip);
-    lv_obj_set_style_text_color(s_home_sub_lab, lv_color_make(235, 224, 198), 0);
-    lv_obj_set_style_text_font(s_home_sub_lab, &lv_font_montserrat_14, 0);
-    lv_obj_center(s_home_sub_lab);
-
     /* Karussell-Karten in s_home_layer: einheitliche Groesse (kein Groessensprung/Tearing) */
     for (int i = 0; i < CAROUSEL_SLOTS; i++) {
         int is_mid = (i == 1);
         lv_obj_t *c = lv_obj_create(s_home_layer);
         lv_obj_set_size(c, CAROUSEL_CARD_W, CAROUSEL_CARD_H);
-        lv_obj_set_style_radius(c, 18, 0);
+        lv_obj_set_style_radius(c, 22, 0);
         lv_obj_set_style_pad_all(c, 0, 0);
         lv_obj_set_scrollable(c, false);
         lv_obj_set_clickable(c, false);
@@ -1002,25 +994,31 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
             lv_obj_t *il = lv_label_create(c);
             lv_obj_set_style_text_font(il, &lv_font_montserrat_14, 0);
             lv_obj_set_style_text_color(il, lv_color_make(184, 166, 134), 0);
-            lv_obj_align(il, LV_ALIGN_TOP_MID, 0, 10);
+            lv_obj_align(il, LV_ALIGN_TOP_MID, 0, 16);
             s_card_idx_lab[i] = il;
 
             lv_obj_t *tl = lv_label_create(c);
             lv_obj_set_style_text_font(tl, &lv_font_montserrat_20, 0);
             lv_obj_set_style_text_color(tl, lv_color_make(250, 238, 206), 0);
-            lv_obj_align(tl, LV_ALIGN_CENTER, 0, -10);
+            lv_obj_set_width(tl, 282);
+            lv_label_set_long_mode(tl, LV_LABEL_LONG_WRAP);
+            lv_obj_set_style_text_align(tl, LV_TEXT_ALIGN_CENTER, 0);
+            lv_obj_align(tl, LV_ALIGN_CENTER, 0, -18);
             s_card_title_lab[i] = tl;
 
             lv_obj_t *sl = lv_label_create(c);
-            lv_obj_set_style_text_font(sl, &lv_font_montserrat_14, 0);
+            lv_obj_set_style_text_font(sl, &lv_font_montserrat_16, 0);
             lv_obj_set_style_text_color(sl, lv_color_make(208, 196, 174), 0);
-            lv_obj_align(sl, LV_ALIGN_CENTER, 0, 16);
+            lv_obj_set_width(sl, 276);
+            lv_label_set_long_mode(sl, LV_LABEL_LONG_WRAP);
+            lv_obj_set_style_text_align(sl, LV_TEXT_ALIGN_CENTER, 0);
+            lv_obj_align(sl, LV_ALIGN_CENTER, 0, 18);
             s_card_sub_lab[i] = sl;
 
             lv_obj_t *hl = lv_label_create(c);
             lv_obj_set_style_text_font(hl, &lv_font_montserrat_14, 0);
             lv_obj_set_style_text_color(hl, lv_color_make(172, 158, 132), 0);
-            lv_obj_align(hl, LV_ALIGN_BOTTOM_MID, 0, -10);
+            lv_obj_align(hl, LV_ALIGN_BOTTOM_MID, 0, -16);
             s_card_hint_lab[i] = hl;
         } else {
             lv_obj_set_style_bg_color(c, lv_color_make(16, 13, 20), 0);
@@ -1034,17 +1032,19 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
             lv_obj_t *tl = lv_label_create(c);
             lv_obj_set_style_text_font(tl, &lv_font_montserrat_20, 0);
             lv_obj_set_style_text_color(tl, lv_color_make(198, 184, 156), 0);
-            lv_obj_set_width(tl, 224);
+            lv_obj_set_width(tl, 282);
+            lv_label_set_long_mode(tl, LV_LABEL_LONG_WRAP);
             lv_obj_set_style_text_align(tl, LV_TEXT_ALIGN_CENTER, 0);
-            lv_obj_align(tl, LV_ALIGN_CENTER, 0, -10);
+            lv_obj_align(tl, LV_ALIGN_CENTER, 0, -18);
             s_card_title_lab[i] = tl;
 
             lv_obj_t *sl = lv_label_create(c);
-            lv_obj_set_style_text_font(sl, &lv_font_montserrat_14, 0);
+            lv_obj_set_style_text_font(sl, &lv_font_montserrat_16, 0);
             lv_obj_set_style_text_color(sl, lv_color_make(154, 142, 122), 0);
-            lv_obj_set_width(sl, 224);
+            lv_obj_set_width(sl, 276);
+            lv_label_set_long_mode(sl, LV_LABEL_LONG_WRAP);
             lv_obj_set_style_text_align(sl, LV_TEXT_ALIGN_CENTER, 0);
-            lv_obj_align(sl, LV_ALIGN_CENTER, 0, 16);
+            lv_obj_align(sl, LV_ALIGN_CENTER, 0, 18);
             s_card_sub_lab[i] = sl;
         }
         s_card[i] = c;
@@ -1065,8 +1065,8 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
     /* Transparenter Swipe-/Tap-Bereich direkt auf scr (nur Karussell-Zone) */
     s_carousel_hit = lv_obj_create(scr);
     lv_obj_remove_style_all(s_carousel_hit);
-    lv_obj_set_size(s_carousel_hit, 466, 182);
-    lv_obj_align(s_carousel_hit, LV_ALIGN_TOP_MID, 0, 112);
+    lv_obj_set_size(s_carousel_hit, 466, 224);
+    lv_obj_align(s_carousel_hit, LV_ALIGN_TOP_MID, 0, 88);
     lv_obj_set_clickable(s_carousel_hit, true);
     lv_obj_set_scrollable(s_carousel_hit, false);
     lv_obj_add_event_cb(s_carousel_hit, on_carousel_touch, LV_EVENT_PRESSED, NULL);
@@ -1074,60 +1074,13 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
     lv_obj_add_event_cb(s_carousel_hit, on_carousel_touch, LV_EVENT_RELEASED, NULL);
     lv_obj_add_event_cb(s_carousel_hit, on_carousel_touch, LV_EVENT_PRESS_LOST, NULL);
 
-    /* Untere Launcher-Reihe 1: Sprache & Musik-Toggle (Navigation rein per Swipe!) */
-    s_lang_btn = app_make_btn(scr, "Sprache: DE", on_lang_btn, NULL);
-    lv_obj_set_size(s_lang_btn, 118, 32);
-    lv_obj_align(s_lang_btn, LV_ALIGN_TOP_MID, -63, 298);
-    lv_obj_set_ext_click_area(s_lang_btn, 6);
-    lv_obj_t *lang_lab = lv_obj_get_child(s_lang_btn, 0);
-    if (lang_lab) {
-        lv_obj_set_style_text_font(lang_lab, &lv_font_montserrat_14, 0);
-    }
-
-    s_music_btn = app_make_btn(scr, "Musik: AN", on_music_btn, NULL);
-    lv_obj_set_size(s_music_btn, 118, 32);
-    lv_obj_align(s_music_btn, LV_ALIGN_TOP_MID, 63, 298);
-    lv_obj_set_ext_click_area(s_music_btn, 6);
-    lv_obj_t *mus_lab = lv_obj_get_child(s_music_btn, 0);
-    if (mus_lab) {
-        lv_obj_set_style_text_font(mus_lab, &lv_font_montserrat_14, 0);
-    }
-
-    /* Untere Launcher-Reihe 2: Lautstaerke (- / Mute+Prozent / +) */
-    s_vol_down_btn = app_make_btn(scr, "-", on_vol_btn, (void *)(intptr_t)-20);
-    lv_obj_set_size(s_vol_down_btn, 46, 32);
-    lv_obj_align(s_vol_down_btn, LV_ALIGN_TOP_MID, -80, 336);
-    lv_obj_set_ext_click_area(s_vol_down_btn, 6);
-    lv_obj_t *vd_lab = lv_obj_get_child(s_vol_down_btn, 0);
-    if (vd_lab) {
-        lv_obj_set_style_text_font(vd_lab, &lv_font_montserrat_20, 0);
-    }
-
-    s_snd_btn = app_make_btn(scr, "Ton: 60%", on_snd_btn, NULL);
-    lv_obj_set_size(s_snd_btn, 102, 32);
-    lv_obj_align(s_snd_btn, LV_ALIGN_TOP_MID, 0, 336);
-    lv_obj_set_ext_click_area(s_snd_btn, 6);
-    lv_obj_t *snd_lab = lv_obj_get_child(s_snd_btn, 0);
-    if (snd_lab) {
-        lv_obj_set_style_text_font(snd_lab, &lv_font_montserrat_14, 0);
-    }
-
-    s_vol_up_btn = app_make_btn(scr, "+", on_vol_btn, (void *)(intptr_t)20);
-    lv_obj_set_size(s_vol_up_btn, 46, 32);
-    lv_obj_align(s_vol_up_btn, LV_ALIGN_TOP_MID, 80, 336);
-    lv_obj_set_ext_click_area(s_vol_up_btn, 6);
-    lv_obj_t *vu_lab = lv_obj_get_child(s_vol_up_btn, 0);
-    if (vu_lab) {
-        lv_obj_set_style_text_font(vu_lab, &lv_font_montserrat_20, 0);
-    }
-
-    /* Untere Launcher-Reihe 3: Spielstaende zuruecksetzen */
+    /* Kontextabhaengiger Reset-Button (nur sichtbar wenn App Spielstand hat) */
     s_reset_saves_btn = app_make_btn(scr, "Reset", on_reset_saves_btn, NULL);
-    lv_obj_set_size(s_reset_saves_btn, 118, 28);
-    lv_obj_align(s_reset_saves_btn, LV_ALIGN_TOP_MID, 0, 376);
+    lv_obj_set_size(s_reset_saves_btn, 128, 34);
+    lv_obj_align(s_reset_saves_btn, LV_ALIGN_TOP_MID, 0, 352);
     lv_obj_set_style_radius(s_reset_saves_btn, 14, 0);
     lv_obj_set_style_border_width(s_reset_saves_btn, 1, 0);
-    lv_obj_set_ext_click_area(s_reset_saves_btn, 6);
+    lv_obj_set_ext_click_area(s_reset_saves_btn, 8);
     lv_obj_t *rslab = lv_obj_get_child(s_reset_saves_btn, 0);
     if (rslab) {
         lv_obj_set_style_text_font(rslab, &lv_font_montserrat_14, 0);
@@ -1272,7 +1225,7 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
     update_battery_ui();
     render_launcher();
     app_audio_set_music(1);
-    (void)bsp_display_brightness_set(BRIGHTNESS_ACTIVE);
+    (void)bsp_display_brightness_set(s_user_brightness);
     {
         lv_display_t *disp = lv_display_get_default();
         if (disp) {
@@ -1281,8 +1234,8 @@ void tami_ui_init(TamiAdventurer *adv, TamiRng *rng, int64_t *now) {
     }
 
     s_host_tm = lv_timer_create(on_host_timer, 80, NULL);
-    ESP_LOGI(TAG, "Launcher bereit (%d Apps, Sprache=%s)", APP_COUNT,
-             app_lang_is_en() ? "EN" : "DE");
+    ESP_LOGI(TAG, "Launcher bereit (%d Apps, Sprache=%s, Licht=%d%%)", APP_COUNT,
+             app_lang_is_en() ? "EN" : "DE", s_user_brightness);
 }
 
 void tami_ui_side_key(int dir) {

@@ -641,8 +641,8 @@ static void load_sfx_into_voice(SfxVoice *v, AppSfx sfx) {
         break;
 
     case APP_SFX_LOCK_PIN:
-        sfx_add(v, 1280.0f, 1040.0f, 22, 0.34f, WAVE_BELL, 6.5f);
-        sfx_add(v, 420.0f, 260.0f, 18, 0.24f, WAVE_NOISE, 7.5f);
+        sfx_add(v, 1180.0f, 740.0f, 38, 0.52f, WAVE_NOISE, 4.8f);
+        sfx_add(v, 1568.0f, 1760.0f, 95, 0.58f, WAVE_BELL, 3.0f);
         break;
 
     case APP_SFX_LOCK_BREAK:

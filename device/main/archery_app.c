@@ -37,9 +37,11 @@ static HsTable s_hs;
 static int s_hs_submitted = 0;
 
 static float s_ax = 0.0f, s_ay = 0.0f;
+static float s_vx = 0.0f, s_vy = 0.0f;
 static float s_zero_x = 0.0f, s_zero_y = 0.0f;
 static float s_wind_x = 0.0f, s_wind_y = 0.0f;
 static float s_sway_t = 0.0f;
+static float s_aim_time = 0.0f;
 static uint32_t s_last_tick_ms = 0;
 static int s_imu_ok = 0;
 
@@ -96,8 +98,11 @@ static void calibrate_zero(void) {
 }
 
 static void roll_wind(void) {
-    s_wind_x = ((float)(int)(esp_random() % 81u) - 40.0f); /* px drift */
-    s_wind_y = ((float)(int)(esp_random() % 41u) - 20.0f);
+    s_wind_x = ((float)(int)(esp_random() % 125u) - 62.0f); /* px drift */
+    if (fabsf(s_wind_x) < 10.0f) {
+        s_wind_x = (s_wind_x >= 0.0f) ? 14.0f : -14.0f;
+    }
+    s_wind_y = ((float)(int)(esp_random() % 69u) - 34.0f);
 }
 
 static void render_hud(void) {
@@ -107,9 +112,10 @@ static void render_hud(void) {
              ARCH_ARROWS, (unsigned long)s_score);
     lv_label_set_text(s_hud_lab, buf);
 
-    const char *dir = (s_wind_x > 8.0f) ? "->" : ((s_wind_x < -8.0f) ? "<-" : "--");
+    const char *hdir = (s_wind_x > 10.0f) ? "->" : ((s_wind_x < -10.0f) ? "<-" : "--");
+    const char *vdir = (s_wind_y < -8.0f) ? "^" : ((s_wind_y > 8.0f) ? "v" : "-");
     float mag = sqrtf(s_wind_x * s_wind_x + s_wind_y * s_wind_y) * 0.1f;
-    snprintf(buf, sizeof(buf), "Wind: %s %.1f", dir, mag);
+    snprintf(buf, sizeof(buf), "Wind: %s %s %.1f", hdir, vdir, mag);
     lv_label_set_text(s_wind_lab, buf);
 
     app_set_btn_text(s_zero_btn, app_tr("Null", "Zero"));
@@ -141,6 +147,9 @@ static void start_run(void) {
     s_hs_submitted = 0;
     s_ax = 0.0f;
     s_ay = 0.0f;
+    s_vx = 0.0f;
+    s_vy = 0.0f;
+    s_aim_time = 0.0f;
     s_last_tick_ms = now_ms();
     for (int i = 0; i < ARCH_ARROWS; i++) app_set_hidden(s_hit_dot[i], 1);
     app_set_hidden(s_cross, 0);
@@ -173,22 +182,23 @@ static void shoot_arrow(void) {
 
     float dist = sqrtf(lx * lx + ly * ly);
     int pts = 0;
-    if (dist <= 28.0f) {
+    if (dist <= 22.0f) {
         pts = 10;
         s_bull_streak++;
         if (s_bull_streak >= 2) pts += 5;
         app_audio_play(APP_SFX_NAT20);
     } else {
         s_bull_streak = 0;
-        if (dist <= 60.0f) pts = 8;
-        else if (dist <= 92.0f) pts = 6;
-        else if (dist <= 124.0f) pts = 4;
+        if (dist <= 52.0f) pts = 8;
+        else if (dist <= 86.0f) pts = 6;
+        else if (dist <= 120.0f) pts = 4;
         else if (dist <= 156.0f) pts = 2;
         app_audio_play(APP_SFX_ARROW_HIT);
     }
     s_last_pts = pts;
     s_score += (uint32_t)pts;
     s_arrow++;
+    s_aim_time = 0.0f;
 
     if (s_arrow >= ARCH_ARROWS) {
         app_set_hidden(s_cross, 1);
@@ -233,19 +243,29 @@ static void on_timer(lv_timer_t *tm) {
     if (dt_ms > 60u) dt_ms = 60u;
     float dt = (float)dt_ms / 1000.0f;
     s_sway_t += dt;
+    s_aim_time += dt;
 
     float tx = 0.0f, ty = 0.0f;
     if (s_imu_ok) {
         float ax = 0.0f, ay = 0.0f, az = 1.0f;
         if (imu_qmi8658_read_accel(&ax, &ay, &az)) {
-            tx = (-ay - s_zero_x) * 260.0f;
-            ty = (-ax - s_zero_y) * 260.0f;
+            tx = (-ay - s_zero_x) * 420.0f;
+            ty = (-ax - s_zero_y) * 420.0f;
         }
     }
-    tx += sinf(s_sway_t * 2.1f) * 8.0f;
-    ty += cosf(s_sway_t * 1.7f) * 6.0f;
-    s_ax += (clampf(tx, -ARCH_R_MAX, ARCH_R_MAX) - s_ax) * 0.28f;
-    s_ay += (clampf(ty, -ARCH_R_MAX, ARCH_R_MAX) - s_ay) * 0.28f;
+    float fatigue = 1.0f + clampf((s_aim_time - 2.0f) * 0.16f, 0.0f, 0.85f);
+    tx += (sinf(s_sway_t * 2.3f) * 16.0f + sinf(s_sway_t * 5.7f + 0.9f) * 7.5f) * fatigue
+          + s_wind_x * 0.14f * sinf(s_sway_t * 3.1f);
+    ty += (cosf(s_sway_t * 1.9f) * 14.0f + cosf(s_sway_t * 4.9f + 1.7f) * 6.5f) * fatigue
+          + s_wind_y * 0.14f * cosf(s_sway_t * 2.7f);
+
+    float gx = clampf(tx, -ARCH_R_MAX, ARCH_R_MAX);
+    float gy = clampf(ty, -ARCH_R_MAX, ARCH_R_MAX);
+    float damp = expf(-5.8f * dt);
+    s_vx = (s_vx + (gx - s_ax) * 26.0f * dt) * damp;
+    s_vy = (s_vy + (gy - s_ay) * 26.0f * dt) * damp;
+    s_ax = clampf(s_ax + s_vx * dt, -ARCH_R_MAX, ARCH_R_MAX);
+    s_ay = clampf(s_ay + s_vy * dt, -ARCH_R_MAX, ARCH_R_MAX);
     lv_obj_align(s_cross, LV_ALIGN_CENTER, (int)lroundf(s_ax), (int)lroundf(s_ay) + ARCH_CENTER_DY);
 }
 
@@ -315,7 +335,7 @@ static void archery_init(const AppHostCtx *ctx) {
     make_ring(s_layer, 248, lv_color_make(30, 30, 36), lv_color_make(180, 180, 180));
     make_ring(s_layer, 184, lv_color_make(46, 118, 210), lv_color_make(180, 210, 245));
     make_ring(s_layer, 120, lv_color_make(212, 48, 52), lv_color_make(250, 186, 180));
-    make_ring(s_layer, 56,  lv_color_make(250, 206, 54), lv_color_make(255, 244, 178));
+    make_ring(s_layer, 46,  lv_color_make(250, 206, 54), lv_color_make(255, 244, 178));
 
     lv_obj_t *hc = app_make_chip(s_layer, 1);
     lv_obj_set_size(hc, 230, 24);
@@ -327,7 +347,7 @@ static void archery_init(const AppHostCtx *ctx) {
     lv_obj_center(s_hud_lab);
 
     lv_obj_t *wc = app_make_chip(s_layer, 0);
-    lv_obj_set_size(wc, 138, 22);
+    lv_obj_set_size(wc, 172, 22);
     lv_obj_set_style_pad_all(wc, 0, 0);
     lv_obj_align(wc, LV_ALIGN_TOP_MID, 0, 76);
     s_wind_lab = lv_label_create(wc);
